@@ -156,7 +156,8 @@ const BATCH_TOOL = {
             items: { type: "array", items: { type: "string" }, description: "order only: exactly 4 short items IN THE CORRECT ORDER. Otherwise []." },
             order_label: { type: "string", description: "order only: the direction, e.g. 'Oldest to newest'. Otherwise ''." },
             why: { type: "string", description: "'Here's why': 2-3 short sentences explaining the right answer in plain English, as a teacher would. For tf false statements, give the real fact. Include one plain-English definition of a key term, with that term in <b>bold</b> tags, and bold 1-2 other keywords." },
-            deeper: { type: "string", description: "'Go deeper' for players who got it RIGHT: 2 short sentences that take the idea one layer further (a related fact, a real-world connection, or 'this is also why...'). Bold 1-2 keywords with <b>. Must be true and must not repeat 'why'." },
+            deeper: { type: "string", description: "'Go deeper': TWO paragraphs separated by a blank line (\\n\\n), 2-3 sentences each, at the player's level. Paragraph 1 takes the idea one layer further (how or why it works). Paragraph 2 connects it to everyday life or tells a surprising 'who knew?' story. Bold 2-3 keywords with <b> and give a quick plain-English definition of at least one. Must be true and must not repeat 'why'." },
+            hint: { type: "string", description: "ONE hint, 1 short sentence, that nudges toward the answer without giving it away or naming it (e.g. 'Think about what you sprinkle on french fries.'). For choice/multi it must not point at a letter or option by name." },
             wrong_notes: { type: "array", items: { type: "object", properties: { option: { type: "string" }, note: { type: "string" } }, required: ["option", "note"] }, description: "choice: one entry for EACH of the 3 wrong options. multi: one entry for EACH wrong option. option is written exactly as in options; note is 1 short sentence on why someone might pick it and why it's wrong. Otherwise []." },
             mistake_note: { type: "string", description: "tf: 1 short sentence on the trap in the statement (why someone might answer it wrong). blank, order, match: 1 short sentence on the most common mix-up. choice and multi: ''." },
             steps: { type: "array", items: { type: "string" }, description: "Worked solution, 2-5 short steps that show the work, like a teacher on the board. REQUIRED for every Math question and any question that needs a calculation; also good for order questions (why each comes next). Otherwise []." },
@@ -168,7 +169,7 @@ const BATCH_TOOL = {
             diagram_when: { type: "string", enum: ["none", "before", "after"], description: "'before' if the diagram is part of the question (e.g. 'What fraction is shaded?'), 'after' if it belongs with the explanation, 'none' if no diagram." },
             ai_image: { type: "string", description: "A one-sentence description of a realistic photo that would help a learner picture the right answer (no people, no text in the picture), for an optional 'See a Realistic AI Image' button. '' for Math, Grammar and anything abstract." }
           },
-          required: ["format", "q", "q_plain", "options", "correct", "correct_list", "aliases", "pairs", "items", "order_label", "why", "deeper", "wrong_notes", "mistake_note", "steps", "solution_svg", "tempting", "picture", "wiki", "diagram_svg", "diagram_when", "ai_image"]
+          required: ["format", "q", "q_plain", "options", "correct", "correct_list", "aliases", "pairs", "items", "order_label", "why", "deeper", "hint", "wrong_notes", "mistake_note", "steps", "solution_svg", "tempting", "picture", "wiki", "diagram_svg", "diagram_when", "ai_image"]
         }
       }
     },
@@ -176,13 +177,37 @@ const BATCH_TOOL = {
   }
 };
 
+// tidy formulas the writer missed: H2O -> H₂O, x^2 -> x²
+const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉" }, SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "-": "⁻" };
+const NOT_FORMULA = /^(MP3|MP4|B2B|B2C|COVID19|PS[1-5]|A[0-9]|F[0-9]+|G[0-9]|K9|R2D2|C3PO|U2|4K|3D|2D|DC|AC)$/;
+const ELEMENT = /^(H|He|Li|Be|B|C|N|O|F|Ne|Na|Mg|Al|Si|P|S|Cl|Ar|K|Ca|Fe|Cu|Zn|Ag|Au|Hg|Pb|Sn|I|Br|Mn|Cr|Ni|Co|Ti|U|Ba|Sr|Pt)$/;
+function fmt(s) {
+  if (!s) return s;
+  s = String(s).replace(/\^(-?\d+)/g, (m, d) => d.split("").map(c => SUP[c] || c).join(""));
+  return s.replace(/\b(?:[A-Z][a-z]?\d*){1,6}\b/g, tok => {
+    if (!/\d/.test(tok) || NOT_FORMULA.test(tok)) return tok;
+    const parts = tok.match(/[A-Z][a-z]?\d*/g) || [];
+    if (!parts.every(p => ELEMENT.test(p.replace(/\d+/, "")))) return tok;
+    if (parts.length === 1 && !/^(H|O|N|Cl|F|Br|I)2$/.test(tok)) return tok;   // a lone "A1" style token is not a formula
+    return tok.replace(/(\D)(\d+)/g, (m, a, d) => a + d.split("").map(c => SUB[c]).join(""));
+  });
+}
+function tidyFormulas(q) {
+  ["q", "q_plain", "correct", "why", "deeper", "mistake_note", "hint", "tempting", "order_label"].forEach(k => { if (typeof q[k] === "string") q[k] = fmt(q[k]); });
+  ["options", "correct_list", "items", "steps"].forEach(k => { if (Array.isArray(q[k])) q[k] = q[k].map(x => typeof x === "string" ? fmt(x) : x); });
+  if (Array.isArray(q.pairs)) q.pairs = q.pairs.map(p => p ? { left: fmt(p.left), right: fmt(p.right) } : p);
+  if (Array.isArray(q.wrong_notes)) q.wrong_notes = q.wrong_notes.map(n => n ? { option: fmt(n.option), note: fmt(n.note) } : n);
+  if (Array.isArray(q.aliases) && typeof q.correct === "string") { const plain = q.correct.replace(/[₀-₉]/g, c => String("₀₁₂₃₄₅₆₇₈₉".indexOf(c))); if (plain !== q.correct) q.aliases = q.aliases.concat([plain]); }
+  return q;
+}
 function normalize(q) {
+  q = tidyFormulas(q || {});
   const f = String(q.format || "").toLowerCase();
   const out = {
     format: f, q: clip(q.q, 320), q_plain: clip(q.q_plain, 320), why: safeHtml(q.why, 900),
     picture: ["before", "after"].includes(q.picture) ? q.picture : "none", wiki: clip(q.wiki, 120),
     diagram: "", diagram_when: "none", ai_image: clip(q.ai_image, 400),
-    deeper: safeHtml(q.deeper, 600), mistake: safeHtml(q.mistake_note, 300),
+    deeper: safeHtml(q.deeper, 1400).trim().replace(/\n\s*\n/g, "<br><br>").replace(/\n/g, " "), mistake: safeHtml(q.mistake_note, 300), hint: safeHtml(q.hint, 240),
     steps: (Array.isArray(q.steps) ? q.steps : []).map(s => safeHtml(s, 220)).filter(Boolean).slice(0, 6),
     solution: cleanSvg(q.solution_svg), tempting: clip(q.tempting, 80).trim(), notes: {}
   };
@@ -247,6 +272,7 @@ The quiz is for learning: after every answer the player sees "Here's why", a sho
 Question formats:
 ${Object.values(FORMATS).map(f => "- " + f).join("\n")}
 Every question comes with teaching for both outcomes: 'why' (the core explanation everyone sees), 'deeper' (a bonus for players who got it right), wrong_notes or mistake_note (for players who got it wrong), and steps that show the work for anything with math. Write them like a warm teacher, at the player's level.
+Formulas: write chemical formulas and math powers the proper way everywhere (question, options, answers, explanations): use Unicode subscripts and superscripts, e.g. H₂O, CO₂, CaCO₃, C₆H₁₂O₆, x², 10³, cm². For Fill in the Blank answers, also list the plain version (H2O) in aliases.
 Accuracy matters most: use only facts you are certain of. Avoid "trick" wording and avoid facts that experts still argue about. If unsure, pick a different question.
 Pictures: for Animals, Space, Ocean, Earth, Art & Music, Technology and Geography, about 1 in 3 questions should use a Wikipedia photo ('before' for "Which one is this?" questions, written as a multiple choice question; 'after' when it helps the explanation). Diagrams: for Math, Space, Science, Human Body, Earth and Geography, use a simple diagram in about 1 in 3 questions when it really helps.`,
     BATCH_TOOL,
