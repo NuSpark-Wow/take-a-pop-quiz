@@ -291,6 +291,14 @@ b{font-weight:800}
 .nextbar{display:flex;justify-content:flex-end;margin-top:16px}
 .next{border:0;border-radius:999px;background:var(--yellow);color:var(--ink);font:800 19px var(--head);padding:12px 26px;box-shadow:0 5px 0 #c9971a}
 
+/* hint + pass */
+.helprow{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.helpbtn{border:2px solid #9fb0d3;background:#fff;color:var(--ink);border-radius:999px;padding:8px 16px;font-weight:800;font-size:15px;min-height:42px}
+.helpbtn:hover:not(:disabled){border-color:var(--ink)}
+.hintbox{margin-top:10px;background:#fff7d6;border:2px dashed var(--yellow);border-radius:12px;padding:10px 14px;font-size:16px}
+.hintbox b{color:#7a5600}
+.passed{background:#eef3ff;border-left:5px solid #2a4a9a;border-radius:0 12px 12px 0;padding:10px 14px;font-size:17px;line-height:1.5}
+.passed h4{margin:0 0 4px;font:800 18px var(--head);color:#1d3e8f}
 /* Beat Mr. Paul */
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mode{background:var(--card2);border:2px solid transparent;border-radius:16px;padding:14px 12px;display:flex;align-items:center;gap:12px;text-align:left;min-height:84px}
@@ -411,7 +419,7 @@ b{font-weight:800}
     <div><h1>Take a Pop Quiz</h1><p>Pick your level and topic. Mr. Paul explains every answer, so you learn as you go.</p></div>
   </div>
 
-  <!-- banner: drop banner1.jpg to banner6.jpg into the repo to replace the drawn tiles -->
+  <!-- banner: drop banner1q.jpg to banner6q.jpg into the repo to replace the drawn tiles -->
   <div class="banner" id="banner"></div>
 
   <!-- ===================== SETUP ===================== -->
@@ -504,7 +512,7 @@ const TOPICS = [["Animals", "🦁"], ["Science", "🔬"], ["Math", "➗"], ["Tec
 const FMT = { choice: "🔤 Multiple Choice", tf: "✅ True or False", multi: "☑️ Select All That Apply", blank: "✏️ Fill in the Blank", order: "🔢 Put in Order", match: "🔗 Matching" };
 const BANNER = [["🦁", "Animals"], ["🔬", "Science"], ["🪐", "Space"], ["🐙", "Ocean"], ["🎨", "Art & Music"], ["✏️", "Grammar"]];
 
-const S = { mode: "solo", mp: [], age: "", level: "moderate", topic: "", lenKey: "10", practice: false, streak: 0, best: 0, len: 10, plan: [], qs: [], res: [], idx: 0, token: 0, loading: false, failed: false, paused: false, done: false, avoid: [] };
+const S = { mode: "solo", mp: [], hinted: [], age: "", level: "moderate", topic: "", lenKey: "10", practice: false, streak: 0, best: 0, len: 10, plan: [], qs: [], res: [], idx: 0, token: 0, loading: false, failed: false, paused: false, done: false, avoid: [] };
 
 // ---------- embed: tell the website page how tall we are ----------
 let lastH = 0;
@@ -516,7 +524,7 @@ function toast(t){ const el = $("toast"); el.textContent = t; el.classList.add("
 function show(id){ ["setup", "quiz", "closedCard", "results"].forEach(s => $(s).classList.toggle("hide", s !== id)); document.body.classList.toggle("quizzing", id === "quiz"); }
 
 // ---------- banner ----------
-$("banner").innerHTML = BANNER.map((b, i) => `<div class="bt"><span class="e">${b[0]}</span><span class="l">${esc(b[1])}</span><img src="banner${i + 1}.jpg" alt="${esc(b[1])}" onerror="this.remove()"></div>`).join("");
+$("banner").innerHTML = BANNER.map((b, i) => `<div class="bt"><span class="e">${b[0]}</span><span class="l">${esc(b[1])}</span><img src="banner${i + 1}q.jpg" alt="${esc(b[1])}" onerror="this.remove()"></div>`).join("");
 
 // ---------- setup ----------
 function paintSetup(){
@@ -583,7 +591,7 @@ $("startBtn").onclick = () => {
 };
 function startQuiz(){
   S.practice = S.lenKey === "practice"; S.len = S.practice ? Infinity : parseInt(S.lenKey, 10); S.streak = 0; S.best = 0;
-  S.token++; S.plan = makePlan(S.practice ? 10 : S.len); S.qs = []; S.res = []; S.mp = []; S.idx = 0; S.failed = false; S.done = false; S.loading = false;
+  S.token++; S.plan = makePlan(S.practice ? 10 : S.len); S.qs = []; S.res = []; S.mp = []; S.hinted = []; S.idx = 0; S.failed = false; S.done = false; S.loading = false;
   setPaused(false);
   $("hudTopic").textContent = S.topic; $("hudLevel").textContent = AGES[S.age].label + " · " + LEVELS[S.level].label + (S.practice ? " · Practice" : "") + (S.mode === "game" ? " · vs Mr. Paul" : "");
   document.querySelector(".progress").classList.toggle("hide", S.practice);
@@ -596,7 +604,7 @@ async function fill(){
   if (S.loading || S.qs.length >= S.len || S.failed) return;
   if (S.practice && S.qs.length - S.idx >= 6) return;   // practice: stay a few questions ahead, no more
   const tok = S.token; S.loading = true;
-  const start = S.qs.length, size = start === 0 ? 3 : Math.min(5, S.len - start);
+  const start = S.qs.length, size = Math.min(3, S.len - start);
   while (S.plan.length < start + size) S.plan = S.plan.concat(makePlan(10));
   const formats = S.plan.slice(start, start + size);
   let ok = false;
@@ -673,7 +681,11 @@ function renderQ(){
   $("stage").innerHTML = `<div class="paper" id="paper"><div class="stamp">POP QUIZ</div>
     <div class="qmeta"><span class="qnum">Question ${n}${S.practice ? "" : " of " + S.len}</span><span class="fmt">${FMT[q.format]}</span></div>
     <div class="qtext">${q.format === "blank" ? esc(q.q).replace("____", '<input class="blankin" id="typeIn" maxlength="60" autocomplete="off" aria-label="The missing word">') : esc(q.q)}</div>${before ? `<div class="media">${before}</div>` : ""}
-    <div id="answerArea">${body}</div>${mpCardHtml()}<div id="fbArea"></div></div>`;
+    <div id="answerArea">${body}</div>
+    <div class="helprow" id="helpRow">${q.hint ? `<button type="button" class="helpbtn" id="hintBtn">💡 Hint</button>` : ""}<button type="button" class="helpbtn" id="passBtn">🙋 Pass</button></div><div id="hintBox"></div>
+    ${mpCardHtml()}<div id="fbArea"></div></div>`;
+  if ($("hintBtn")) $("hintBtn").onclick = () => { S.hinted[S.idx] = true; $("hintBtn").disabled = true; $("hintBox").innerHTML = `<div class="hintbox">💡 <b>Hint:</b> ${q.hint}<div style="font-size:13.5px;color:#7a5600;margin-top:4px">A right answer after a hint is worth ½ point.</div></div>`; };
+  $("passBtn").onclick = () => passQuestion(q);
   startMrPaul(q);
   wireAnswer(q);
   updateHud();
@@ -780,7 +792,7 @@ function wireAnswer(q){
 }
 // typed answers: quick spelling-friendly check before asking Mr. Paul
 const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100 };
-function norm(s){ return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.\s]/g, " ").replace(/\b(the|a|an)\b/g, " ").split(/\s+/).filter(Boolean).map(w => NUMW[w] != null ? String(NUMW[w]) : w).join(" ").replace(/\.$/, "").trim(); }
+function norm(s){ return String(s).replace(/[₀-₉]/g, c => "₀₁₂₃₄₅₆₇₈₉".indexOf(c)).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.\s]/g, " ").replace(/\b(the|a|an)\b/g, " ").split(/\s+/).filter(Boolean).map(w => NUMW[w] != null ? String(NUMW[w]) : w).join(" ").replace(/\.$/, "").trim(); }
 function lev(a, b){ const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
 function localMatch(guess, answers){
   const g = norm(guess); if (!g) return false;
@@ -795,11 +807,25 @@ function localMatch(guess, answers){
 }
 
 // ---------- after an answer: right/wrong, Here's why, pictures, Ask Mr. Paul ----------
+function passQuestion(q){
+  const area = $("answerArea");
+  area.querySelectorAll("button,input").forEach(x => x.disabled = true);
+  ["typeGo", "multiGo", "matchGo", "orderGo"].forEach(id => { if ($(id)) $(id).classList.add("hide"); });
+  if ($("typeIn")) $("typeIn").disabled = true;
+  if (q.format === "choice") area.querySelectorAll(".ans").forEach(x => { if (+x.dataset.i === q.correct) x.classList.add("right"); });
+  if (q.format === "multi") area.querySelectorAll("[data-m]").forEach(b => { if (q.correct.includes(+b.dataset.m)) b.classList.add("missed"); });
+  answered(q, 0, "Passed", null, { pass: true });
+}
 function answered(q, pts, given, partNote, info){
-  const ok = pts >= 1;
-  S.res[S.idx] = { pts, correct: ok, given };
-  S.streak = ok ? S.streak + 1 : 0; S.best = Math.max(S.best, S.streak);
-  if (ok) sfxRight(); else if (pts > 0) sfxPartial(); else sfxWrong();
+  info = info || {};
+  if ($("helpRow")) $("helpRow").classList.add("hide");
+  const passed = !!info.pass, hinted = !!S.hinted[S.idx] && !passed;
+  const fullRight = pts >= 1;
+  if (hinted && pts > 0) pts = Math.round(pts * 50) / 100;   // a right answer after a hint is worth half
+  const ok = fullRight;
+  S.res[S.idx] = { pts, correct: ok, given, passed, hinted };
+  S.streak = ok && !hinted ? S.streak + 1 : 0; S.best = Math.max(S.best, S.streak);
+  if (passed) {} else if (ok) sfxRight(); else if (pts > 0) sfxPartial(); else sfxWrong();
   const game = S.mode === "game", mp = game ? revealMrPaul(q) : null;
   updateHud();
   const shownPhoto = q.picture === "before";
@@ -814,7 +840,7 @@ function answered(q, pts, given, partNote, info){
   const steps = (q.steps && q.steps.length) ? `<ol class="steps${ok ? " ok" : ""}">${q.steps.map(s => `<li>${s}</li>`).join("")}</ol>` : "";
   const sol = q.solution ? `<div class="sol">${diagramHtml(q.solution)}</div>` : "";
   let fixNotes = [];
-  if (!ok) {
+  if (!ok && !passed) {
     if (q.format === "choice") { const n = (q.notes || {})[String(given).trim().toLowerCase()]; if (n) fixNotes.push(`You picked <b>${esc(given)}</b>. ${n}`); }
     else if (q.format === "multi" && info) {
       info.wrong.forEach(o => { const n = (q.notes || {})[o.toLowerCase()]; fixNotes.push(`<b>${esc(o)}</b>: ${n || "this one doesn't belong."}`); });
@@ -822,11 +848,13 @@ function answered(q, pts, given, partNote, info){
     }
     else if (q.mistake) fixNotes.push(q.mistake);
   }
-  const teach = ok
+  const teach = passed
+    ? `<div class="passed"><h4>🙋 Here's the answer, explained</h4>${q.why}${steps}${sol}</div>${q.deeper ? `<div class="deeper"><h4>🚀 Go deeper</h4>${q.deeper}</div>` : ""}`
+    : ok
     ? `<div class="why"><h4>Here's why it's right</h4>${q.why}${steps}${sol}</div>${q.deeper ? `<div class="deeper"><h4>🚀 Go deeper</h4>${q.deeper}</div>` : ""}`
     : `<div class="fix"><h4>${pts > 0 ? "◐ What you got, and what you missed" : "🛠️ Let's fix it"}</h4>${fixNotes.map(n => `<div style="margin-bottom:6px">${n}</div>`).join("")}${q.why}${steps}${sol}</div>${pts > 0 && q.deeper ? `<div class="deeper"><h4>🚀 Go deeper</h4>${q.deeper}</div>` : ""}`;
   $("fbArea").innerHTML = `<div class="fb">
-    <div class="verdict ${ok ? "ok" : pts > 0 ? "ok" : "no"}" ${!ok && pts > 0 ? 'style="color:#b7791f"' : ""}>${ok ? "✔ " + pick(["Right!", "Nailed it!", "Correct!", "You got it!", "A+ answer!"]) : pts > 0 ? "◐ Partly right!" : "✘ " + pick(["Not quite.", "Good try.", "Almost.", "Not this time."])}</div>
+    <div class="verdict ${passed ? "" : ok ? "ok" : pts > 0 ? "ok" : "no"}" ${passed ? 'style="color:#1d3e8f"' : !ok && pts > 0 ? 'style="color:#b7791f"' : ""}>${passed ? "🙋 Passed. No problem!" : ok ? "✔ " + pick(["Right!", "Nailed it!", "Correct!", "You got it!", "A+ answer!"]) + (hinted ? ' <span style="font-size:18px">(½ point with the hint)</span>' : "") : pts > 0 ? "◐ Partly right!" + (hinted ? ' <span style="font-size:18px">(half credit with the hint)</span>' : "") : "✘ " + pick(["Not quite.", "Good try.", "Almost.", "Not this time."])}</div>
     <div class="theans">${answerLine}</div>
     ${game ? hostLine(pts, mp.pts) : ""}
     ${teach}
@@ -919,59 +947,27 @@ async function makeAiImage(q){
   }
 }
 
-// ---------- sound: cheers, dings and yays for right answers; awww and a boomp for wrong ones ----------
-// Made right in the browser (Web Audio), so there are no sound files. On by default; the switch lasts for this visit.
-let soundOn = true, AC = null;
-function ac(){ if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } } if (AC.state === "suspended") AC.resume(); return AC; }
+// ---------- sound: real sound effects (ElevenLabs), mixed up for variety ----------
+// Right: ding, plus a cheer, a kids' "yay!" or both. Partly right: ding. Wrong: wah-wah, often with an audience "awww". Win: fanfare.
+// Six small mp3 files in the main folder of the repo. On by default; the switch lasts for this visit.
+let soundOn = true;
+const SFX = {}; ["ding", "cheer", "yay", "aww", "wrong", "win"].forEach(n => { try { const a = new Audio("pq-" + n + ".mp3"); a.preload = "auto"; SFX[n] = a; } catch(e){} });
+function play(name, delay, vol){
+  if (!soundOn || !SFX[name]) return;
+  setTimeout(() => { try { const a = SFX[name].cloneNode(); a.volume = vol == null ? .8 : vol; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch(e){} }, delay || 0);
+}
 function paintSound(){ ["soundBtn", "soundBtn2"].forEach(id => { const b = $(id); if (b) b.textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off"; }); }
-function toggleSound(){ soundOn = !soundOn; paintSound(); if (soundOn) tone(880, 0, .15, "sine", .25); toast(soundOn ? "Sound on" : "Sound off"); }
+function toggleSound(){ soundOn = !soundOn; paintSound(); if (soundOn) play("ding", 0, .6); toast(soundOn ? "Sound on" : "Sound off"); }
 $("soundBtn").onclick = toggleSound; $("soundBtn2").onclick = toggleSound;
-function tone(f, at, dur, type, vol, f2){
-  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
-  const o = c.createOscillator(), g = c.createGain(); o.type = type || "sine"; o.frequency.setValueAtTime(f, t);
-  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || .3, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .05);
-}
-function noise(at, dur, vol, lo, hi){   // crowd-like cheer: filtered noise that swells and fades
-  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
-  const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (0.6 + 0.4 * Math.sin(i / 900));
-  const s = c.createBufferSource(); s.buffer = buf;
-  const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(lo, t); bp.frequency.linearRampToValueAtTime(hi, t + dur * .4); bp.Q.value = .8;
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * .25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(bp).connect(g).connect(c.destination); s.start(t); s.stop(t + dur);
-}
-function yay(at){   // a cheerful rising "yaaay" voice-like sweep
-  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
-  const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain();
-  o.type = "sawtooth"; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(620, t + .18); o.frequency.exponentialRampToValueAtTime(560, t + .55);
-  v.frequency.value = 6; vg.gain.value = 9; v.connect(vg).connect(o.frequency);
-  f.type = "bandpass"; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(1500, t + .3); f.Q.value = 3;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + .05); g.gain.exponentialRampToValueAtTime(0.0001, t + .6);
-  o.connect(f).connect(g).connect(c.destination); o.start(t); v.start(t); o.stop(t + .65); v.stop(t + .65);
-}
-function aww(at){   // a falling, sympathetic "awwww"
-  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
-  const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain();
-  o.type = "sawtooth"; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(230, t + .8);
-  v.frequency.value = 5; vg.gain.value = 7; v.connect(vg).connect(o.frequency);
-  f.type = "lowpass"; f.frequency.setValueAtTime(1300, t); f.frequency.linearRampToValueAtTime(600, t + .8);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.2, t + .08); g.gain.exponentialRampToValueAtTime(0.0001, t + .85);
-  o.connect(f).connect(g).connect(c.destination); o.start(t); v.start(t); o.stop(t + .9); v.stop(t + .9);
-}
 function sfxRight(){
-  const mix = Math.floor(Math.random() * 3);
-  tone(1047, 0, .35, "sine", .28); tone(1319, .09, .35, "sine", .24); tone(1568, .18, .5, "sine", .22);   // happy ding-ding-ding
-  if (mix !== 1) noise(.15, 1.1, .16, 700, 2200);   // cheers
-  if (mix !== 2) yay(.2);                            // yay!
+  play("ding", 0, .75);
+  const mix = Math.floor(Math.random() * 3);       // 0: cheer, 1: yay, 2: both
+  if (mix !== 1) play("cheer", 350, .6);
+  if (mix !== 0) play("yay", mix === 2 ? 650 : 350, .7);
 }
-function sfxWrong(){
-  tone(140, 0, .32, "sine", .45, 70); tone(110, .02, .3, "triangle", .2, 60);   // boomp
-  if (Math.random() < .75) aww(.25);                                          // awww
-}
-function sfxPartial(){ tone(880, 0, .3, "sine", .25); tone(1047, .1, .4, "sine", .22); }
-function sfxFinale(){ [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .12, .45, "triangle", .22)); noise(.3, 1.6, .18, 600, 2400); yay(.45); }
+function sfxPartial(){ play("ding", 0, .6); }
+function sfxWrong(){ play("wrong", 0, .7); if (Math.random() < .7) play("aww", 700, .7); }
+function sfxFinale(){ play("win", 0, .8); }
 
 // ---------- controls: Pause, Stop, Restart, Close, Back to Start ----------
 function setPaused(p){ S.paused = p; $("pauseCover").classList.toggle("hide", !p); $("pauseBtn").textContent = p ? "▶ Continue" : "⏸ Pause"; }
@@ -1006,15 +1002,16 @@ function finish(stopped){
   const fmtRows = Object.keys(FMT).map(f => { const a = answered.filter(x => x.q.format === f); return `<div>${FMT[f].replace(/^\S+\s/, "")}<b>${a.length ? fmtPts(a.reduce((s, x) => s + x.r.pts, 0)) + "/" + a.length : "–"}</b></div>`; }).join("");
   const item = x => {
     const q = x.q, ans = q.format === "tf" ? (q.correct ? "True" : "False") : q.answer;
-    return `<div class="ritem ${x.r.correct ? "ok" : ""}"><div class="rq">${esc(q.q)}</div><div class="ra">${x.r.correct ? "✔" : x.r.pts > 0 ? "◐ Partly right." : "✘"} You said: <b>${esc(x.r.given)}</b>${x.r.correct ? "" : ` · Answer: <b>${esc(ans)}</b>`}</div>${S.mode === "game" && S.mp[S.qs.indexOf(q)] ? `<div class="ra">👨‍🏫 Mr. Paul said: <b>${esc(S.mp[S.qs.indexOf(q)].given)}</b> ${S.mp[S.qs.indexOf(q)].pts >= 1 ? "✔" : S.mp[S.qs.indexOf(q)].pts > 0 ? "◐" : "✘"}</div>` : ""}<div class="rw">${q.why}</div></div>`;
+    return `<div class="ritem ${x.r.correct ? "ok" : ""}"><div class="rq">${esc(q.q)}</div><div class="ra">${x.r.passed ? "🙋" : x.r.correct ? "✔" + (x.r.hinted ? " (with a hint, ½ point)" : "") : x.r.pts > 0 ? "◐ Partly right." : "✘"} You said: <b>${esc(x.r.given)}</b>${x.r.correct ? "" : ` · Answer: <b>${esc(ans)}</b>`}</div>${S.mode === "game" && S.mp[S.qs.indexOf(q)] ? `<div class="ra">👨‍🏫 Mr. Paul said: <b>${esc(S.mp[S.qs.indexOf(q)].given)}</b> ${S.mp[S.qs.indexOf(q)].pts >= 1 ? "✔" : S.mp[S.qs.indexOf(q)].pts > 0 ? "◐" : "✘"}</div>` : ""}<div class="rw">${q.why}</div></div>`;
   };
-  const missed = answered.filter(x => !x.r.correct), got = answered.filter(x => x.r.correct);
+  const missed = answered.filter(x => !x.r.correct && !x.r.passed), got = answered.filter(x => x.r.correct), passedList = answered.filter(x => x.r.passed);
   $("results").innerHTML = `<div class="paper"><div class="stamp">GRADED</div>
     ${game ? gameHtml : ""}<div class="score"><div class="qnum">${esc(S.topic)} · ${AGES[S.age].label} · ${LEVELS[S.level].label}${stopped ? " · stopped early" : ""}${S.practice ? " · Practice" : ""}</div>
       <div class="big">${right} / ${total}</div><div class="pct">${pct}%</div><div class="stars">${"⭐".repeat(stars)}${"☆".repeat(3 - stars)}</div><div class="msg">${msg}</div>${S.practice && S.best > 1 ? `<div class="msg" style="margin-top:4px">🔥 Best streak: ${S.best} in a row</div>` : ""}</div>
     <div class="byfmt">${fmtRows}</div>
     <div class="review">
-      ${missed.length ? `<h3>Let's review the ones you missed</h3>${missed.map(item).join("")}` : `<h3>You didn't miss a single one!</h3>`}
+      ${missed.length ? `<h3>Let's review the ones you missed</h3>${missed.map(item).join("")}` : passedList.length ? "" : `<h3>You didn't miss a single one!</h3>`}
+      ${passedList.length ? `<h3>🙋 The ones you passed</h3>${passedList.map(item).join("")}` : ""}
       ${got.length ? `<button type="button" class="toggle" id="gotToggle">Show the ${got.length} you got right</button><div class="hide" id="gotList">${got.map(item).join("")}</div>` : ""}
     </div>
     <div class="askbox" style="margin-top:16px"><h3 style="font:800 20px var(--head);margin:0 0 4px">🙋 Questions for Mr. Paul?</h3><div class="typehint">Ask about anything in this quiz. For example: Explain question 3 another way.</div><div class="askrow"><input id="endAsk" maxlength="300" autocomplete="off" aria-label="Your question for Mr. Paul"><button type="button" id="endGo">Ask</button></div><div id="endOut"></div></div>
@@ -1029,7 +1026,7 @@ function finish(stopped){
 }
 function copyResults(answered, right, total){
   const lines = [`I just took a ${LEVELS[S.level].label.toLowerCase()} pop quiz on "${S.topic}" (${AGES[S.age].label.toLowerCase()} level) on Learn...Wow!${S.practice ? " in practice mode" : ""} and scored ${right} out of ${total}${S.mode === "game" ? ` (Mr. Paul scored ${fmtPts(answered.reduce((s, x) => s + ((S.mp[S.qs.indexOf(x.q)] || {}).pts || 0), 0))})` : ""}.`, ""];
-  answered.forEach((x, i) => { const q = x.q, ans = q.format === "tf" ? (q.correct ? "True" : "False") : q.answer; lines.push(`${i + 1}. ${q.q}`, `   My answer: ${x.r.given} (${x.r.correct ? "right" : x.r.pts > 0 ? "partly right" : "wrong"}). Correct answer: ${ans}`); });
+  answered.forEach((x, i) => { const q = x.q, ans = q.format === "tf" ? (q.correct ? "True" : "False") : q.answer; lines.push(`${i + 1}. ${q.q}`, `   My answer: ${x.r.given} (${x.r.passed ? "passed" : x.r.correct ? "right" + (x.r.hinted ? ", with a hint" : "") : x.r.pts > 0 ? "partly right" : "wrong"}). Correct answer: ${ans}`); });
   lines.push("", "Please explain the ones I missed in a different way, then give me 5 new practice questions on the same topic at the same level.");
   const txt = lines.join("\n");
   const done = () => toast("Copied! Paste it into ChatGPT, Gemini or Claude.");
