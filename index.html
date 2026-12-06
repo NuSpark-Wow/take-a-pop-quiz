@@ -1,0 +1,1057 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- LearnWow member pass (do not remove): gets the member pass from nusparklearnwow.com and shows the Join screen when a visitor runs out of tries -->
+<script>
+(function () {
+  if (window.__lwgate) return; window.__lwgate = 1;
+  var JOIN = "https://nusparklearnwow.com/join/", LOGIN = "https://nusparklearnwow.com/membership-login/";
+  var LW = { pass: null, vid: "" };
+  try { LW.vid = localStorage.getItem("lw_vid") || ""; if (!LW.vid) { LW.vid = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)); localStorage.setItem("lw_vid", LW.vid); } }
+  catch (e) { LW.vid = "s" + Math.random().toString(36).slice(2, 12); }
+  var okHost = /(^|\.)(nusparklearnwow|nusparkpublishing|nusparkmarketing)\.com$/;
+  // Ask the website page for the member pass. This tool can load before the page's own script is listening,
+  // so it keeps asking until the page answers (and asks again right before a request if it still has no answer).
+  var answered = false, waiters = [];
+  function askPass() { try { window.parent.postMessage({ type: "lw-pass-request" }, "*"); } catch (x) {} }
+  var ready = new Promise(function (done) {
+    if (window.parent === window) { answered = true; return done(); }
+    var fin = false, end = function () { if (!fin) { fin = true; done(); } };
+    window.addEventListener("message", function (e) {
+      var d = e.data; if (!d || d.type !== "lw-pass") return;
+      try { if (!okHost.test(new URL(e.origin).hostname)) return; } catch (x) { return; }
+      LW.pass = d.pass || null; answered = true;
+      if (d.vid && /^[a-z0-9]{6,40}$/i.test(d.vid)) LW.vid = "w" + d.vid;
+      end(); waiters.splice(0).forEach(function (w) { w(); });
+    });
+    askPass();
+    [400, 1000, 2000, 3500, 6000, 10000].forEach(function (ms) { setTimeout(function () { if (!answered) askPass(); }, ms); });
+    setTimeout(end, 3000);
+  });
+  function passReady() {
+    if (answered || window.parent === window) return Promise.resolve();
+    askPass();
+    return new Promise(function (done) { waiters.push(done); setTimeout(done, 2000); });
+  }
+
+  var lastAct = 0;
+  ["pointerdown", "keydown", "touchstart"].forEach(function (ev) { window.addEventListener(ev, function (e) { if (e.isTrusted) lastAct = Date.now(); }, true); });
+
+  var shown = false;
+  function show(j) {
+    if (shown) return; shown = true;
+    var reason = j && j.lwgate;
+    var title = reason === "budget" ? "You've reached this month's limit" : reason === "preview" ? "This is a members feature" : "You've used your tries";
+    var text = reason === "budget"
+      ? "Your membership has hit its monthly usage limit. It resets at the start of next month. Questions? Contact us at nusparklearnwow.com/support."
+      : "Join LearnWow to unlock all 50+ experiences. 7-day trial, then $29.99/month. Cancel anytime.";
+    var box = document.createElement("div");
+    box.setAttribute("style", "position:fixed;inset:0;z-index:2147483647;background:rgba(10,25,60,.72);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif");
+    var btn = "display:inline-block;margin:6px;padding:14px 28px;border-radius:40px;font-weight:800;font-size:17px;text-decoration:none;";
+    box.innerHTML =
+      '<div style="background:#123166;color:#fff;max-width:440px;width:100%;border-radius:22px;padding:30px 26px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.35)">' +
+      '<div style="font-size:40px;line-height:1;color:#F2B33D">&#10022;</div>' +
+      '<div style="font-size:24px;font-weight:800;margin:10px 0 8px">' + title + '</div>' +
+      '<div style="font-size:16px;line-height:1.5;opacity:.92;margin-bottom:18px">' + text + '</div>' +
+      (reason === "budget" ? "" : '<a target="_top" href="' + JOIN + '" style="' + btn + 'background:#F2B33D;color:#123166">Join Now</a>') +
+      '<a target="_top" href="' + LOGIN + '" style="' + btn + 'background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6)">Member Log In</a>' +
+      '<div><button type="button" style="margin-top:10px;background:none;border:0;color:#cfd8ef;font-size:14px;cursor:pointer;text-decoration:underline">Keep looking around</button></div>' +
+      "</div>";
+    box.querySelector("button").onclick = function () { box.remove(); shown = false; };
+    (document.body || document.documentElement).appendChild(box);
+  }
+
+  // Tries left: a small note for visitors ("3 of 8 tries left"), plus a friendly heads-up on the last one.
+  var nudged = false;
+  function tries(left, total) {
+    if (!(left >= 0)) return;
+    var el = document.getElementById("lwTries");
+    if (!el) {
+      el = document.createElement("div"); el.id = "lwTries";
+      el.setAttribute("style", "position:fixed;left:12px;bottom:12px;z-index:2147483646;background:#123166;color:#fff;border:2px solid #F2B33D;border-radius:999px;padding:7px 12px 7px 14px;font:600 13px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;gap:8px;align-items:center");
+      (document.body || document.documentElement).appendChild(el);
+    }
+    el.innerHTML = '<span>&#10022; ' + left + (total ? ' of ' + total : '') + ' tr' + (left === 1 ? 'y' : 'ies') + ' left</span><a target="_top" href="' + JOIN + '" style="color:#F2B33D;font-weight:800;text-decoration:none">Join</a><button type="button" aria-label="Hide" style="background:none;border:0;color:#cfd8ef;font-size:15px;cursor:pointer;padding:0 0 0 2px">&times;</button>';
+    el.querySelector("button").onclick = function () { el.remove(); };
+    if (left === 1 && !nudged) {
+      nudged = true;
+      var n = document.createElement("div");
+      n.setAttribute("style", "position:fixed;left:12px;bottom:58px;z-index:2147483646;max-width:300px;background:#fff;color:#123166;border-radius:14px;padding:12px 14px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 10px 26px rgba(0,0,0,.3);border-top:4px solid #F2B33D");
+      n.innerHTML = '<b>One try left!</b><br>Members get every one of the 50+ experiences, with no limits. Start with a 7-day trial and cancel anytime.<div style="margin-top:8px"><a target="_top" href="' + JOIN + '" style="background:#F2B33D;color:#123166;font-weight:800;padding:7px 14px;border-radius:999px;text-decoration:none">See membership</a> <button type="button" style="background:none;border:0;color:#123166;text-decoration:underline;cursor:pointer;font-size:13px">Got it</button></div>';
+      n.querySelector("button").onclick = function () { n.remove(); };
+      (document.body || document.documentElement).appendChild(n);
+      setTimeout(function () { if (n.parentNode) n.remove(); }, 15000);
+    }
+  }
+
+  var of = window.fetch && window.fetch.bind(window);
+  if (!of) return;
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || String(input || "");
+    var u; try { u = new URL(url, location.href); } catch (e) { return of(input, init); }
+    if (u.origin !== location.origin || u.pathname.indexOf("/api/") !== 0) return of(input, init);
+    var act = Date.now() - lastAct < 30000;
+    return ready.then(passReady).then(function () {
+      var o = {}; if (init) for (var k in init) o[k] = init[k];
+      var hd = new Headers(o.headers || (typeof input !== "string" && input && input.headers) || undefined);
+      if (LW.pass) hd.set("x-lw-pass", LW.pass);
+      hd.set("x-lw-vid", LW.vid);
+      if (act) hd.set("x-lw-act", "1");
+      o.headers = hd;
+      return of(input, o);
+    }).then(function (r) {
+      if (r.status === 402) r.clone().json().then(function (j) { if (j && j.lwgate) show(j); }).catch(function () {});
+      try { var tl = r.headers.get("x-lw-left"); if (tl !== null && r.status !== 402) tries(parseInt(tl, 10), parseInt(r.headers.get("x-lw-total") || "0", 10)); } catch (e) {}
+      return r;
+    });
+  };
+})();
+</script>
+
+<meta charset="utf-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Take a Pop Quiz</title>
+<meta name="description" content="A learning quiz with Mr. Paul. Pick your age group, level and topic, then answer a mix of question types and see why every answer is right.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#142650; --bg2:#1a3063; --card:#1d3570; --card2:#25418a; --line:rgba(255,255,255,.14);
+  --text:#f4f7ff; --soft:#c9d4f2; --dim:#93a3cf;
+  --yellow:#ffc929; --yellow2:#ffe08a; --red:#e5484d; --green:#22a35a; --green2:#7be3a4;
+  --paper:#fffdf6; --ink:#1b2a4e; --rule:#cfe0f5; --margin:#f2a7a9;
+  --head:"Baloo 2",Nunito,sans-serif; --hand:"Patrick Hand","Comic Sans MS",cursive; --radius:18px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Nunito,system-ui,sans-serif;font-size:17px}
+body{background:radial-gradient(ellipse at 50% -10%,#24438c 0,transparent 60%),var(--bg)}
+button{font-family:inherit;cursor:pointer;color:inherit}
+button:disabled{opacity:.45;cursor:default}
+b{font-weight:800}
+.wrap{max-width:1080px;margin:0 auto;padding:16px 14px 26px}
+.hide{display:none!important}
+
+/* header + banner */
+.top{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.logo{width:58px;height:58px;border-radius:16px;background:var(--yellow);color:var(--ink);display:flex;align-items:center;justify-content:center;font:800 26px var(--head);transform:rotate(-6deg);box-shadow:0 5px 0 #c9971a;flex:none}
+.top h1{margin:0;font:800 clamp(28px,4.4vw,42px)/1 var(--head);color:var(--yellow)}
+.top p{margin:4px 0 0;color:var(--soft);font-size:15.5px}
+.banner{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:16px}
+.bt{position:relative;aspect-ratio:4/3;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2px solid rgba(255,255,255,.15)}
+.bt:nth-child(1){background:linear-gradient(135deg,#f59e0b,#b45309)}.bt:nth-child(2){background:linear-gradient(135deg,#22c55e,#15803d)}
+.bt:nth-child(3){background:linear-gradient(135deg,#6366f1,#312e81)}.bt:nth-child(4){background:linear-gradient(135deg,#06b6d4,#0e7490)}
+.bt:nth-child(5){background:linear-gradient(135deg,#ec4899,#9d174d)}.bt:nth-child(6){background:linear-gradient(135deg,#ef4444,#991b1b)}
+.bt .e{font-size:clamp(24px,4vw,40px);line-height:1}
+.bt .l{font:700 clamp(10px,1.25vw,13px) Nunito;color:var(--ink);background:rgba(255,253,246,.9);padding:2px 8px;border-radius:999px}
+.bt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+/* setup */
+.step{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 16px 18px;margin-bottom:14px}
+.step h2{margin:0 0 4px;font:800 22px var(--head);display:flex;align-items:center;gap:10px}
+.step h2 .n{width:32px;height:32px;border-radius:50%;background:var(--yellow);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;font-size:18px;flex:none}
+.sub{margin:0 0 12px;color:var(--soft);font-size:15px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.opt{background:var(--card2);border:2px solid transparent;border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;min-height:44px;transition:transform .08s,border-color .15s}
+.opt:hover{transform:translateY(-2px)}
+.opt .ic{font-size:30px;line-height:1.1}
+.opt b{font-size:17px}
+.opt span{font-size:13.5px;color:var(--soft)}
+.opt.on{border-color:var(--yellow);background:#2f4f9e;box-shadow:0 0 0 3px rgba(255,201,41,.25)}
+.topics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.topic{background:var(--card2);border:2px solid transparent;border-radius:14px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px}
+.topic .ic{font-size:30px;line-height:1.1}
+.topic b{font-size:15.5px}
+.topic.on{border-color:var(--yellow);background:#2f4f9e;box-shadow:0 0 0 3px rgba(255,201,41,.25)}
+.anyrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.anybtn{background:linear-gradient(135deg,#7c3aed,#4c1d95);border:2px solid transparent;border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:800;font-size:16px;min-height:52px}
+.anybtn.on{border-color:var(--yellow);box-shadow:0 0 0 3px rgba(255,201,41,.25)}
+.own{background:var(--card2);border:2px solid transparent;border-radius:14px;padding:10px 12px}
+.own.on{border-color:var(--yellow)}
+.own label{display:block;font-weight:800;font-size:15px;margin-bottom:2px}
+.own .hint{font-size:13px;color:var(--soft);margin-bottom:6px}
+.ownrow{display:flex;gap:8px}
+.ownrow input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;background:#16295a;color:var(--text);padding:10px;font:inherit;font-size:16px;outline:none}
+.ownrow input:focus{border-color:var(--yellow)}
+.ownrow button,.btn-sm{flex:none;border:0;border-radius:10px;background:var(--yellow);color:var(--ink);font-weight:800;padding:0 14px;min-height:44px}
+.clarify{margin-top:10px;background:var(--paper);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:15px}
+.clarify .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip{border:2px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:7px 14px;font-weight:800;min-height:40px}
+.topicnote{margin-top:10px;font-size:14.5px;color:var(--yellow2);min-height:1em}
+.startbar{text-align:center;margin:18px 0 6px}
+.go{border:0;border-radius:999px;background:var(--yellow);color:var(--ink);font:800 20px var(--head);padding:14px 34px;box-shadow:0 6px 0 #c9971a;transition:transform .08s}
+.go:active{transform:translateY(3px);box-shadow:0 3px 0 #c9971a}
+.go.big{font-size:23px;padding:16px 40px}
+.go.ghost{background:transparent;color:var(--text);border:2px solid var(--line);box-shadow:none}
+.nosave{text-align:center;color:var(--dim);font-size:13.5px;margin:8px 0 0}
+
+/* Mr. Paul */
+.mphost{display:flex;align-items:center;gap:14px;margin:18px 0 4px}
+.mphost .mpfig{width:92px;flex:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3))}
+.mphost .mpfig svg{width:100%;height:auto;display:block}
+.mphost .mpbub{position:relative;background:#fff;color:#1f2a44;border:2px solid var(--yellow);border-radius:16px;padding:10px 16px;font-weight:700;font-size:16px;line-height:1.35;max-width:340px}
+.mphost .mpbub::before{content:"";position:absolute;left:-11px;top:50%;margin-top:-9px;border:9px solid transparent;border-right-color:var(--yellow);border-left:0}
+.mphost .mpbub::after{content:"";position:absolute;left:-7px;top:50%;margin-top:-7px;border:7px solid transparent;border-right-color:#fff;border-left:0}
+
+/* quiz header + controls */
+.hud{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.tag{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:800;font-size:14.5px}
+.tag.y{background:var(--yellow);color:var(--ink);border-color:transparent}
+.ctrls{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.pill{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-weight:700;font-size:14px;min-height:40px}
+.pill:hover{border-color:var(--yellow)}
+.progress{height:10px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin-bottom:14px}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--yellow),#ff9f43);transition:width .4s}
+
+/* the quiz paper */
+.paper{position:relative;background:var(--paper);color:var(--ink);border-radius:16px;padding:20px 20px 22px 56px;box-shadow:0 10px 30px rgba(0,0,0,.3);
+  background-image:linear-gradient(90deg,transparent 40px,var(--margin) 40px,var(--margin) 42px,transparent 42px),repeating-linear-gradient(transparent 0,transparent 31px,var(--rule) 31px,var(--rule) 32px);background-position:0 0,0 14px}
+.paper .stamp{position:absolute;right:14px;top:12px;font:22px var(--hand);color:var(--red);border:2px solid var(--red);border-radius:8px;padding:0 8px;transform:rotate(6deg);opacity:.85}
+.qmeta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;padding-right:110px}
+.qnum{font:24px var(--hand);color:#4b5b85}
+.fmt{background:var(--ink);color:#fff;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:800}
+.qtext{font:800 clamp(21px,2.9vw,28px)/1.32 Nunito;margin:6px 0 14px}
+.media{margin:6px 0 14px}
+.photo{max-width:520px}
+.photo img{width:100%;max-height:340px;object-fit:contain;border-radius:12px;background:#eef2f9;border:1px solid #dde4f0;display:block}
+.credit{font-size:12px;color:#6a7899;margin-top:4px}
+.credit a{color:#6a7899}
+.diagram{max-width:520px;background:#fff;border:1px solid #dde4f0;border-radius:12px;padding:8px}
+.diagram svg{width:100%;height:auto;display:block;max-height:320px}
+.mc{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ans{background:#fff;border:2px solid #b9c6e0;border-radius:14px;padding:13px 12px;font-weight:800;font-size:17px;color:var(--ink);text-align:left;display:flex;gap:10px;align-items:center;min-height:52px;transition:transform .08s,border-color .15s}
+.ans:hover:not(:disabled){border-color:var(--ink);transform:translateY(-1px)}
+.ans .k{width:28px;height:28px;border-radius:50%;background:#e6ecf8;display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+.ans.right{background:#dcf7e6;border-color:var(--green)}
+.ans.wrong{background:#fde2e2;border-color:var(--red)}
+.ans:disabled{opacity:1;cursor:default}
+.tfrow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tfbtn{border:0;border-radius:16px;padding:16px;font:800 22px var(--head);color:#fff;min-height:64px;box-shadow:0 5px 0 rgba(0,0,0,.25)}
+.tfbtn.fact{background:var(--green)}.tfbtn.fic{background:var(--red)}
+.tfbtn.dim{opacity:.35}
+.tfbtn.pick{outline:4px solid var(--ink);outline-offset:2px}
+.typerow{display:flex;gap:8px}
+.typerow input{flex:1;min-width:0;border:2px solid #b9c6e0;border-radius:12px;padding:12px;font:700 18px Nunito;color:var(--ink);background:#fff;outline:none}
+.typerow input:focus{border-color:var(--ink)}
+.typerow button{border:0;border-radius:12px;background:var(--ink);color:#fff;font-weight:800;padding:0 18px;min-height:50px}
+.typehint{font-size:13.5px;color:#55648a;margin:0 0 6px}
+.order .lbl{font-weight:800;color:#4b5b85;margin-bottom:8px}
+.slots{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}
+.slot{display:flex;align-items:center;gap:10px;border:2px dashed #9fb0d3;border-radius:12px;padding:8px 10px;min-height:50px;background:rgba(255,255,255,.7);font-weight:800;text-align:left;color:var(--ink)}
+.slot .no{width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.slot.filled{border-style:solid;border-color:var(--ink);background:#fff}
+.slot.right{border-color:var(--green);background:#dcf7e6}
+.slot.wrong{border-color:var(--red);background:#fde2e2}
+.slot:disabled,.chipq:disabled,.typerow input:disabled{opacity:1}
+.pool{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chipq{border:2px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:9px 16px;font-weight:800;font-size:16px;min-height:44px}
+.chipq.used{visibility:hidden}
+.checkbtn{border:0;border-radius:12px;background:var(--ink);color:#fff;font-weight:800;padding:12px 20px;min-height:48px}
+.taphint{font-size:13.5px;color:#55648a;margin-bottom:8px}
+.blankin{display:inline-block;width:min(240px,60%);border:0;border-bottom:3px solid var(--ink);background:#fff7d6;border-radius:6px 6px 0 0;padding:2px 8px;font-weight:800;font-family:Nunito,sans-serif;font-size:inherit;color:#1d3e8f;outline:none;vertical-align:baseline}
+.blankin:focus{background:#ffefb0}
+.blankin.ok{border-color:var(--green);background:#dcf7e6}.blankin.no{border-color:var(--red);background:#fde2e2}
+.ans .box{width:24px;height:24px;border-radius:6px;border:2px solid #9fb0d3;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:15px}
+.ans.picked{border-color:var(--ink);background:#eef3ff}.ans.picked .box{background:var(--ink);border-color:var(--ink);color:#fff}
+.ans.missed{border-style:dashed;border-color:var(--green)}
+.ans.picked.right{background:#dcf7e6;border-color:var(--green)}.ans.picked.right .box{background:var(--green);border-color:var(--green)}
+.ans.picked.wrong{background:#fde2e2;border-color:var(--red)}.ans.picked.wrong .box{background:var(--red);border-color:var(--red)}
+.matchgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcol{display:grid;gap:8px;align-content:start}
+.mitem{display:flex;align-items:center;gap:8px;border:2px solid #b9c6e0;background:#fff;color:var(--ink);border-radius:12px;padding:10px;font-weight:800;text-align:left;min-height:50px;font-size:16px}
+.mitem .tagc{width:26px;height:26px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:13px;background:#d5dcec}
+.mitem.sel{border-color:var(--ink);box-shadow:0 0 0 3px rgba(27,42,78,.2)}
+.mitem.right{border-color:var(--green);background:#dcf7e6}.mitem.wrong{border-color:var(--red);background:#fde2e2}
+.mitem:disabled{opacity:1}
+.fixlist{margin:8px 0 0;padding-left:20px;font-size:16px}
+
+/* feedback */
+.fb{margin-top:16px;border-top:2px dashed #c5d0e6;padding-top:14px;animation:pop .3s ease}
+@keyframes pop{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:none}}
+.verdict{font:800 28px var(--head);display:flex;align-items:center;gap:10px}
+.verdict.ok{color:var(--green)}.verdict.no{color:var(--red)}
+.theans{font-size:17px;margin:4px 0 10px}
+.why{background:#fff7d6;border-left:5px solid var(--yellow);border-radius:0 12px 12px 0;padding:10px 14px;font-size:17px;line-height:1.5}
+.why h4{margin:0 0 4px;font:800 18px var(--head);color:#7a5600}
+.why b{color:#7a1f1f}
+.ai-btn{display:block;width:100%;max-width:520px;margin-top:10px;border:2px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;padding:10px 14px;font-weight:800;font-size:15px;min-height:44px}
+.ai-wait{display:flex;align-items:center;gap:12px;margin-top:10px;color:#55648a;font-size:14px;font-style:italic}
+.ai-box{margin-top:10px;max-width:520px}
+.ai-box img{width:100%;border-radius:12px;display:block}
+.ai-label{font-size:12.5px;color:#55648a;margin:5px 0 0}
+.ai-note{font-size:13px;color:#a33;margin-top:6px}
+.askbox{margin-top:12px}
+.askbtn{background:none;border:0;color:#2a4a9a;font-weight:800;text-decoration:underline;padding:6px 0;font-size:15.5px}
+.askrow{display:flex;gap:8px;margin-top:6px}
+.askrow input{flex:1;min-width:0;border:2px solid #b9c6e0;border-radius:12px;padding:10px;font:600 16px Nunito;color:var(--ink);background:#fff;outline:none}
+.askrow button{border:0;border-radius:12px;background:var(--ink);color:#fff;font-weight:800;padding:0 16px;min-height:46px}
+.reply{margin-top:10px;background:#eef3ff;border-radius:12px;padding:10px 14px;font-size:16px;line-height:1.5}
+.reply b{color:#1d3e8f}
+.nextbar{display:flex;justify-content:flex-end;margin-top:16px}
+.next{border:0;border-radius:999px;background:var(--yellow);color:var(--ink);font:800 19px var(--head);padding:12px 26px;box-shadow:0 5px 0 #c9971a}
+
+/* Beat Mr. Paul */
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mode{background:var(--card2);border:2px solid transparent;border-radius:16px;padding:14px 12px;display:flex;align-items:center;gap:12px;text-align:left;min-height:84px}
+.mode .ic{font-size:36px;flex:none}
+.mode b{display:block;font-size:18px}
+.mode span{font-size:14px;color:var(--soft)}
+.mode.on{border-color:var(--yellow);background:#2f4f9e;box-shadow:0 0 0 3px rgba(255,201,41,.25)}
+.board{display:flex;align-items:stretch;gap:8px;margin-bottom:12px}
+.board .side{flex:1;background:var(--card2);border:2px solid var(--line);border-radius:14px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.board .side.lead{border-color:var(--yellow)}
+.board .who{font-weight:800;font-size:15px}
+.board .pts{font:800 28px var(--head);color:var(--yellow)}
+.board .vs{align-self:center;font:800 18px var(--head);color:var(--soft)}
+.mpcard{margin-top:14px;display:flex;align-items:center;gap:12px;background:#eef3ff;border:2px dashed #9fb0d3;border-radius:14px;padding:10px 12px}
+.mpcard .face{width:54px;flex:none}
+.mpcard .face svg{width:100%;height:auto;display:block}
+.mpcard .txt{font-size:16px;line-height:1.4}
+.mpcard.locked{border-style:solid;border-color:var(--ink)}
+.mpcard.right{border-style:solid;border-color:var(--green);background:#e8f8ee}
+.mpcard.wrong{border-style:solid;border-color:var(--red);background:#fdecec}
+.mpcard.part{border-style:solid;border-color:#b7791f;background:#fff4dc}
+.facedown{display:inline-block;background:var(--ink);color:var(--yellow);border-radius:8px;padding:2px 10px;font-weight:800;letter-spacing:2px}
+.host{margin-top:12px;background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;font-size:16px;display:flex;gap:10px;align-items:flex-start}
+.host .mic{font-size:22px;flex:none}
+.host b{color:var(--yellow)}
+.winner{text-align:center;margin:6px 0 14px;font:800 clamp(26px,4.5vw,38px)/1.15 var(--head)}
+.winner.win{color:var(--green)}.winner.lose{color:var(--red)}.winner.tie{color:#b7791f}
+.finalboard{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px;margin:0 auto 10px}
+.finalboard div{background:#fff;border:2px solid #dde4f0;border-radius:14px;padding:10px;text-align:center;font-weight:800}
+.finalboard div.ahead{border-color:var(--yellow);background:#fff7d6}
+.finalboard b{display:block;font:800 34px var(--head)}
+/* teaching blocks */
+.fix{background:#fdecec;border-left:5px solid var(--red);border-radius:0 12px 12px 0;padding:10px 14px;font-size:17px;line-height:1.5;margin-bottom:10px}
+.fix h4{margin:0 0 4px;font:800 18px var(--head);color:#9b1c1c}
+.fix b{color:#7a1f1f}
+.deeper{background:#e8f8ee;border-left:5px solid var(--green);border-radius:0 12px 12px 0;padding:10px 14px;font-size:17px;line-height:1.5;margin-top:10px}
+.deeper h4{margin:0 0 4px;font:800 18px var(--head);color:#14653a}
+.deeper b{color:#14653a}
+.steps{margin:8px 0 4px;padding:0;list-style:none;counter-reset:st}
+.steps li{counter-increment:st;position:relative;padding:6px 0 6px 38px;border-bottom:1px dashed #e8c4c4;font-size:16.5px}
+.steps li:last-child{border-bottom:0}
+.steps li::before{content:counter(st);position:absolute;left:0;top:5px;width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+.steps.ok li{border-bottom-color:#bfe6cd}
+.sol{margin-top:8px;max-width:520px}
+
+/* waiting: moving hourglass (Learn...Wow! waiting indicator) */
+.wait{display:flex;align-items:center;justify-content:center;gap:14px;padding:40px 10px;color:var(--soft);font-size:17px;text-align:left}
+.paper .wait{color:#4b5b85}
+.hg{display:inline-block;width:40px;height:56px;position:relative;animation:hgflip 2.4s ease-in-out infinite;flex:none}
+.hg:before,.hg:after{content:"";position:absolute;left:0;width:40px;height:26px;border:3px solid var(--yellow);box-sizing:border-box}
+.hg:before{top:0;border-radius:4px 4px 50% 50%/4px 4px 100% 100%;background:linear-gradient(#ff9f43,#ff9f43) center bottom/100% 0 no-repeat;animation:hgdrain 2.4s linear infinite}
+.hg:after{bottom:0;border-radius:50% 50% 4px 4px/100% 100% 4px 4px;background:linear-gradient(#ff9f43,#ff9f43) center bottom/100% 0 no-repeat;animation:hgfill 2.4s linear infinite}
+.hg-sm{transform:scale(.5);margin:-14px -10px;animation-name:hgflipsm}
+@keyframes hgdrain{0%{background-size:100% 70%}80%,100%{background-size:100% 0}}
+@keyframes hgfill{0%{background-size:100% 0}80%,100%{background-size:100% 70%}}
+@keyframes hgflip{0%,80%{transform:rotate(0)}100%{transform:rotate(180deg)}}
+@keyframes hgflipsm{0%,80%{transform:scale(.5) rotate(0)}100%{transform:scale(.5) rotate(180deg)}}
+
+/* paused / closed */
+.stagewrap{position:relative}
+.pausecover{position:absolute;inset:0;background:rgba(20,38,80,.94);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:5;text-align:center;padding:20px}
+.pausecover .big{font:800 34px var(--head);color:var(--yellow)}
+.closed{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px;text-align:center}
+.closed p{color:var(--soft)}
+.btnrow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+
+/* results */
+.results .paper{padding-top:24px}
+.score{text-align:center}
+.score .big{font:800 clamp(52px,9vw,84px)/1 var(--head);color:var(--ink)}
+.score .pct{font:30px var(--hand);color:var(--red)}
+.score .msg{font-size:18px;font-weight:700;margin:8px auto 0;max-width:620px}
+.stars{font-size:30px;letter-spacing:4px;margin-top:6px}
+.byfmt{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0 6px}
+.byfmt div{background:#fff;border:1px solid #dde4f0;border-radius:12px;padding:8px;text-align:center;font-size:13.5px;font-weight:700}
+.byfmt b{display:block;font:800 22px var(--head)}
+.review h3{font:800 22px var(--head);margin:18px 0 8px}
+.ritem{background:#fff;border:1px solid #dde4f0;border-left:6px solid var(--red);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.ritem.ok{border-left-color:var(--green)}
+.ritem .rq{font-weight:800}
+.ritem .ra{font-size:15px;margin:4px 0}
+.ritem .rw{font-size:15px;line-height:1.45;color:#3b4a70}
+.ritem .rw b{color:#7a1f1f}
+.toggle{background:none;border:0;color:#2a4a9a;font-weight:800;text-decoration:underline;padding:6px 0;font-size:15.5px}
+.copybox{margin-top:16px;background:#eef3ff;border-radius:12px;padding:12px 14px;font-size:15px}
+.copybox button{margin-top:8px;border:0;border-radius:999px;background:var(--ink);color:#fff;font-weight:800;padding:10px 18px;min-height:44px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(30px);background:var(--yellow);color:var(--ink);font-weight:800;padding:10px 18px;border-radius:999px;opacity:0;transition:all .25s;z-index:50;max-width:90vw;text-align:center;pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.burst{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden}
+.burst span{position:absolute;top:-40px;font-size:26px;animation:fall 2.6s ease-in forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
+
+@media (max-width:760px){
+  .banner{grid-template-columns:repeat(3,1fr)}
+  .topics{grid-template-columns:repeat(3,1fr)}
+  .mc{grid-template-columns:1fr}
+  .byfmt{grid-template-columns:repeat(2,1fr)}
+  .paper{padding:18px 14px 20px 48px;background-image:linear-gradient(90deg,transparent 32px,var(--margin) 32px,var(--margin) 34px,transparent 34px),repeating-linear-gradient(transparent 0,transparent 31px,var(--rule) 31px,var(--rule) 32px)}
+  .qmeta{padding-right:0}
+  .paper .stamp{display:none}
+  .mphost .mpfig{width:72px}
+}
+@media (max-width:480px){
+  .modes{grid-template-columns:1fr}
+  .board .pts{font-size:22px}
+  .topics{grid-template-columns:repeat(2,1fr)}
+  .anyrow{grid-template-columns:1fr}
+  .grid3 .opt span{font-size:12px}
+  .tfbtn{font-size:19px}
+  body.quizzing .banner{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="top">
+    <div class="logo">A+</div>
+    <div><h1>Take a Pop Quiz</h1><p>Pick your level and topic. Mr. Paul explains every answer, so you learn as you go.</p></div>
+  </div>
+
+  <!-- banner: drop banner1.jpg to banner6.jpg into the repo to replace the drawn tiles -->
+  <div class="banner" id="banner"></div>
+
+  <!-- ===================== SETUP ===================== -->
+  <section id="setup">
+    <div class="step">
+      <h2><span class="n">1</span>How do you want to play?</h2>
+      <div class="modes" id="modes"></div>
+    </div>
+    <div class="step">
+      <h2><span class="n">2</span>Who's taking the quiz?</h2>
+      <p class="sub">This sets the words Mr. Paul uses and what the questions cover.</p>
+      <div class="grid3" id="ages"></div>
+    </div>
+    <div class="step">
+      <h2><span class="n">3</span>How tough?</h2>
+      <div class="grid3" id="levels"></div>
+    </div>
+    <div class="step">
+      <h2><span class="n">4</span>Pick a topic</h2>
+      <p class="sub">Tap one of the 12 topics, try Anything Goes for a mix, or type your own.</p>
+      <div class="topics" id="topics"></div>
+      <div class="anyrow">
+        <button class="anybtn" id="anyBtn" type="button">🎲 Anything Goes</button>
+        <div class="own" id="ownBox">
+          <label for="ownIn">Your own topic</label>
+          <div class="hint">For example: dinosaurs, the Olympics, volcanoes, the 1960s</div>
+          <div class="ownrow"><input id="ownIn" maxlength="60" autocomplete="off"><button type="button" id="ownGo">Use it</button></div>
+        </div>
+      </div>
+      <div class="clarify hide" id="clarify"></div>
+      <div class="topicnote" id="topicNote"></div>
+    </div>
+    <div class="step">
+      <h2><span class="n">5</span>How many questions?</h2>
+      <p class="sub">Practice keeps the questions coming until you tap I'm done.</p>
+      <div class="grid3" id="lengths"></div>
+    </div>
+    <div class="startbar"><button class="go big" id="startBtn" type="button">✏️ Start my pop quiz</button><div style="margin-top:12px"><button class="pill" id="soundBtn2" type="button">🔊 Sound on</button></div></div>
+    <p class="nosave">No sign-up. Nothing you type is saved. New questions every time.</p>
+    <div class="mphost" role="note" aria-label="Mr. Paul says: Pencils ready? It's pop quiz time!"><div class="mpfig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 380" class="mph-svg" aria-hidden="true"><defs><linearGradient id="mph-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d2bb"></stop><stop offset="1" stop-color="#eebc9f"></stop></linearGradient><linearGradient id="mph-coat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"></stop><stop offset="1" stop-color="#e6ecf2"></stop></linearGradient><linearGradient id="mph-lens" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8dde0" stop-opacity=".45"></stop><stop offset="1" stop-color="#aeb6bc" stop-opacity=".3"></stop></linearGradient><linearGradient id="mph-glens" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f6ff"></stop><stop offset=".6" stop-color="#a9d8f2"></stop><stop offset="1" stop-color="#7fbfe3"></stop></linearGradient></defs><path d="M40 380 C44 318 78 290 122 282 L160 300 L198 282 C242 290 276 318 280 380 Z" fill="#7c3aed" stroke="#4c1d95" stroke-width="3"></path><path d="M122 282 L160 300 L198 282 L188 380 L132 380 Z" fill="#f8fafc"></path><path d="M138 286 L160 300 L150 316 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"></path><path d="M182 286 L160 300 L170 316 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"></path><path d="M122 282 L148 330 L136 380 L112 380 L104 300 Z" fill="#a78bfa" stroke="#4c1d95" stroke-width="3" stroke-linejoin="round"></path><path d="M198 282 L172 330 L184 380 L208 380 L216 300 Z" fill="#a78bfa" stroke="#4c1d95" stroke-width="3" stroke-linejoin="round"></path><path d="M154 304 L166 304 L170 312 L164 362 L160 368 L156 362 L150 312 Z" fill="#fbbf24" stroke="#00000033" stroke-width="1.5"></path><circle cx="80" cy="330" r="2.2" fill="#fde68a"></circle><circle cx="96" cy="350" r="2.2" fill="#fde68a"></circle><circle cx="232" cy="334" r="2.2" fill="#fde68a"></circle><circle cx="250" cy="352" r="2.2" fill="#fde68a"></circle><circle cx="66" cy="360" r="2.2" fill="#fde68a"></circle><circle cx="244" cy="368" r="2.2" fill="#fde68a"></circle><circle cx="110" cy="372" r="2.2" fill="#fde68a"></circle><circle cx="214" cy="360" r="2.2" fill="#fde68a"></circle><rect x="70" y="330" width="56" height="22" rx="4" fill="#fbbf24"></rect><text x="98" y="345.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#4c1d95">Mr. Paul</text><g transform="translate(220 296) rotate(-18)"><circle cx="14" cy="12" r="13" fill="#cbd5e1" stroke="#475569" stroke-width="2.5"></circle><path d="M6 6 L22 18 M4 12 L18 22 M10 2 L24 12" stroke="#64748b" stroke-width="1.5"></path><rect x="8" y="24" width="12" height="40" rx="5" fill="#111827"></rect><rect x="6" y="24" width="16" height="6" rx="2" fill="#ffd166"></rect></g><circle cx="222" cy="352" r="11" fill="#eab597" stroke="#cf957a" stroke-width="1.5"></circle><!-- neck --><path d="M134 240 L136 290 Q160 304 184 290 L186 240 Z" fill="#e8b294"></path><!-- side hair (behind head), soft and fluffy --><g fill="#dedad2"><ellipse cx="82" cy="130" rx="14" ry="22"></ellipse><ellipse cx="78" cy="152" rx="18" ry="30"></ellipse><ellipse cx="76" cy="182" rx="14" ry="24"></ellipse><ellipse cx="88" cy="206" rx="12" ry="16"></ellipse><ellipse cx="238" cy="130" rx="14" ry="22"></ellipse><ellipse cx="242" cy="152" rx="18" ry="30"></ellipse><ellipse cx="244" cy="182" rx="14" ry="24"></ellipse><ellipse cx="232" cy="206" rx="12" ry="16"></ellipse></g><g stroke="#c2bdb3" stroke-width="1.8" fill="none" stroke-linecap="round"><path d="M70 132 C64 150 64 170 70 190"></path><path d="M78 140 C74 160 74 184 82 206"></path><path d="M66 124 C62 118 60 112 61 106"></path><path d="M250 132 C256 150 256 170 250 190"></path><path d="M242 140 C246 160 246 184 238 206"></path><path d="M254 124 C258 118 260 112 259 106"></path></g><!-- ears --><ellipse cx="82" cy="168" rx="13" ry="20" fill="#eab597"></ellipse><ellipse cx="238" cy="168" rx="13" ry="20" fill="#eab597"></ellipse><path d="M84 158 Q78 168 85 178" stroke="#cf957a" stroke-width="2.5" fill="none" stroke-linecap="round"></path><path d="M236 158 Q242 168 235 178" stroke="#cf957a" stroke-width="2.5" fill="none" stroke-linecap="round"></path><!-- head --><path d="M160 42 C216 42 240 86 240 142 C240 210 214 254 160 254 C106 254 80 210 80 142 C80 86 104 42 160 42 Z" fill="url(#mph-skin)"></path><!-- thinning hair on top --><path d="M90 118 C88 74 116 46 160 44 C204 46 232 74 230 118 C222 96 206 82 186 80 C176 70 146 70 134 80 C114 82 98 96 90 118 Z" fill="#d6d1c8"></path><g stroke="#b3ada2" stroke-width="2" fill="none" stroke-linecap="round"><path d="M110 84 C122 62 140 52 160 50"></path><path d="M122 78 C134 62 150 56 166 56"></path><path d="M210 84 C198 62 180 52 160 50"></path><path d="M198 78 C186 62 170 56 154 58"></path><path d="M96 106 C100 90 108 80 120 72"></path><path d="M224 106 C220 90 212 80 200 72"></path><path d="M146 72 C150 64 158 60 166 62"></path><path d="M160 70 C164 62 172 58 180 60"></path></g><ellipse cx="160" cy="58" rx="22" ry="7" fill="#fff" opacity=".22"></ellipse><g><path d="M108 136 Q126 126 146 132" stroke="#8c847a" stroke-width="5" fill="none" stroke-linecap="round"></path><path d="M174 132 Q194 126 212 136" stroke="#8c847a" stroke-width="5" fill="none" stroke-linecap="round"></path></g><!-- eyes --><ellipse cx="128" cy="158" rx="10" ry="7.5" fill="#fff"></ellipse><ellipse cx="192" cy="158" rx="10" ry="7.5" fill="#fff"></ellipse><circle cx="129" cy="158" r="5.5" fill="#7d9277"></circle><circle cx="193" cy="158" r="5.5" fill="#7d9277"></circle><circle cx="129" cy="158" r="2.6" fill="#22262b"></circle><circle cx="193" cy="158" r="2.6" fill="#22262b"></circle><circle cx="131" cy="156" r="1.4" fill="#fff"></circle><circle cx="195" cy="156" r="1.4" fill="#fff"></circle><!-- smile crinkles --><path d="M112 164 Q118 170 126 168" stroke="#d29c80" stroke-width="2" fill="none" stroke-linecap="round"></path><path d="M208 164 Q202 170 194 168" stroke="#d29c80" stroke-width="2" fill="none" stroke-linecap="round"></path><!-- glasses: dark grey translucent rectangular frames --><rect x="100" y="138" width="56" height="40" rx="8" fill="url(#mph-lens)" stroke="#555b63" stroke-width="6"></rect><rect x="164" y="138" width="56" height="40" rx="8" fill="url(#mph-lens)" stroke="#555b63" stroke-width="6"></rect><path d="M156 152 Q160 148 164 152" stroke="#555b63" stroke-width="5" fill="none"></path><path d="M100 148 L84 146" stroke="#555b63" stroke-width="5" stroke-linecap="round"></path><path d="M220 148 L236 146" stroke="#555b63" stroke-width="5" stroke-linecap="round"></path><circle cx="104" cy="142" r="2" fill="#9aa1a9"></circle><circle cx="216" cy="142" r="2" fill="#9aa1a9"></circle><!-- nose --><path d="M160 168 C156 186 150 196 152 202 C156 208 166 208 170 202" stroke="#cf957a" stroke-width="3.5" fill="none" stroke-linecap="round"></path><!-- rosy cheeks --><ellipse cx="114" cy="200" rx="15" ry="9" fill="#f29a8a" opacity=".45"></ellipse><ellipse cx="206" cy="200" rx="15" ry="9" fill="#f29a8a" opacity=".45"></ellipse><!-- light stubble around mouth and chin --><path d="M122 212 C128 244 192 244 198 212 C198 234 184 252 160 252 C136 252 122 234 122 212 Z" fill="#c9b6a6" opacity=".22"></path><g><path d="M136 220 Q160 236 184 220" stroke="#b5635a" stroke-width="4.5" fill="none" stroke-linecap="round"></path><path d="M132 218 Q134 222 137 221" stroke="#b5635a" stroke-width="3" fill="none" stroke-linecap="round"></path><path d="M188 218 Q186 222 183 221" stroke="#b5635a" stroke-width="3" fill="none" stroke-linecap="round"></path></g></svg></div><div class="mpbub">Pencils ready? It's pop quiz time! Don't worry, I'll explain every answer.</div></div>
+  </section>
+
+  <!-- ===================== QUIZ ===================== -->
+  <section id="quiz" class="hide">
+    <div class="hud">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag y" id="hudTopic"></span><span class="tag" id="hudLevel"></span></div>
+      <span class="tag" id="hudScore">Score: 0</span>
+    </div>
+    <div class="ctrls">
+      <button class="pill" id="soundBtn" type="button">🔊 Sound on</button>
+      <button class="pill" id="pauseBtn" type="button">⏸ Pause</button>
+      <button class="pill" id="stopBtn" type="button">⏹ Stop</button>
+      <button class="pill" id="restartBtn" type="button">↺ Restart</button>
+      <button class="pill" id="closeBtn" type="button">✕ Close</button>
+      <button class="pill" id="homeBtn" type="button">⌂ Back to Start</button>
+    </div>
+    <div class="board hide" id="board"><div class="side" id="bYou"><span class="who">🙋 You</span><span class="pts" id="ptsYou">0</span></div><span class="vs">vs</span><div class="side" id="bMp"><span class="who">👨‍🏫 Mr. Paul</span><span class="pts" id="ptsMp">0</span></div></div>
+    <div class="progress"><i id="prog"></i></div>
+    <div class="stagewrap">
+      <div id="stage"></div>
+      <div class="pausecover hide" id="pauseCover"><div class="big">Paused</div><div>Take your time. Your quiz is right where you left it.</div><button class="go" id="resumeBtn" type="button">▶ Continue</button></div>
+    </div>
+  </section>
+
+  <section id="closedCard" class="hide">
+    <div class="closed">
+      <h2 style="font:800 26px var(--head);margin:0">Quiz closed</h2>
+      <p>Your quiz is saved for this visit. Open it again or start fresh.</p>
+      <div class="btnrow"><button class="go" id="reopenBtn" type="button">Open my quiz</button><button class="go ghost" id="closedHome" type="button">⌂ Back to Start</button></div>
+    </div>
+  </section>
+
+  <!-- ===================== RESULTS ===================== -->
+  <section id="results" class="results hide"></section>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="burst" id="burst"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- settings ----------
+const AGES = { kids: { ic: "🧒", label: "Kids", range: "Ages 5 to 10" }, teens: { ic: "🎒", label: "Teens", range: "Ages 11 to 17" }, adults: { ic: "🎓", label: "Adults", range: "18 and up" } };
+const LEVELS = { easy: { ic: "🙂", label: "Easy", text: "Warm up" }, moderate: { ic: "🤔", label: "Moderate", text: "Make me think" }, hard: { ic: "🔥", label: "Hard", text: "Bring it on" } };
+const MODES = { solo: { ic: "📝", label: "Solo Quiz", text: "Just you and the questions." }, game: { ic: "🏆", label: "Beat Mr. Paul", text: "Same questions. Who scores more?" } };
+const LENGTHS = { 10: { label: "10 questions", text: "About 5 minutes" }, 20: { label: "20 questions", text: "About 10 minutes" }, practice: { label: "♾️ Practice", text: "Keep going. Stop anytime." } };
+const TOPICS = [["Animals", "🦁"], ["Science", "🔬"], ["Math", "➗"], ["Technology", "💻"], ["Earth", "🌋"], ["Space", "🪐"], ["Ocean", "🐙"], ["Geography", "🗺️"], ["US History", "🗽"], ["Art & Music", "🎨"], ["Human Body", "🫀"], ["Grammar", "✏️"]];
+const FMT = { choice: "🔤 Multiple Choice", tf: "✅ True or False", multi: "☑️ Select All That Apply", blank: "✏️ Fill in the Blank", order: "🔢 Put in Order", match: "🔗 Matching" };
+const BANNER = [["🦁", "Animals"], ["🔬", "Science"], ["🪐", "Space"], ["🐙", "Ocean"], ["🎨", "Art & Music"], ["✏️", "Grammar"]];
+
+const S = { mode: "solo", mp: [], age: "", level: "moderate", topic: "", lenKey: "10", practice: false, streak: 0, best: 0, len: 10, plan: [], qs: [], res: [], idx: 0, token: 0, loading: false, failed: false, paused: false, done: false, avoid: [] };
+
+// ---------- embed: tell the website page how tall we are ----------
+let lastH = 0;
+function postHeight(){ const app = $("app"); const h = Math.ceil(app.getBoundingClientRect().height + app.offsetTop + 6); if (Math.abs(h - lastH) > 4) { lastH = h; try { parent.postMessage({ lwToolHeight: h, popQuizHeight: h }, "*"); } catch(e){} } }
+new ResizeObserver(postHeight).observe($("app"));
+window.addEventListener("load", postHeight);
+function scrollTop(){ try { parent.postMessage({ lwToolScroll: true, popQuizScroll: true }, "*"); } catch(e){} try { $("app").scrollIntoView({ block: "start", behavior: "smooth" }); } catch(e){} }
+function toast(t){ const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
+function show(id){ ["setup", "quiz", "closedCard", "results"].forEach(s => $(s).classList.toggle("hide", s !== id)); document.body.classList.toggle("quizzing", id === "quiz"); }
+
+// ---------- banner ----------
+$("banner").innerHTML = BANNER.map((b, i) => `<div class="bt"><span class="e">${b[0]}</span><span class="l">${esc(b[1])}</span><img src="banner${i + 1}.jpg" alt="${esc(b[1])}" onerror="this.remove()"></div>`).join("");
+
+// ---------- setup ----------
+function paintSetup(){
+  $("modes").innerHTML = Object.entries(MODES).map(([k, m]) => `<button type="button" class="mode ${S.mode === k ? "on" : ""}" data-mode="${k}"><span class="ic">${m.ic}</span><span><b>${m.label}</b><span>${m.text}</span></span></button>`).join("");
+  $("ages").innerHTML = Object.entries(AGES).map(([k, a]) => `<button type="button" class="opt ${S.age === k ? "on" : ""}" data-age="${k}"><div class="ic">${a.ic}</div><b>${a.label}</b><span>${a.range}</span></button>`).join("");
+  $("levels").innerHTML = Object.entries(LEVELS).map(([k, l]) => `<button type="button" class="opt ${S.level === k ? "on" : ""}" data-level="${k}"><div class="ic">${l.ic}</div><b>${l.label}</b><span>${l.text}</span></button>`).join("");
+  $("lengths").innerHTML = Object.entries(LENGTHS).map(([k, l]) => `<button type="button" class="opt ${S.lenKey === k ? "on" : ""}" data-len="${k}"><b>${l.label}</b><span>${l.text}</span></button>`).join("");
+  $("topics").innerHTML = TOPICS.map(([t, ic]) => `<button type="button" class="topic ${S.topic === t ? "on" : ""}" data-topic="${esc(t)}"><span class="ic">${ic}</span><b>${esc(t)}</b></button>`).join("");
+  $("anyBtn").classList.toggle("on", S.topic === "Anything Goes");
+  const own = S.topic && S.topic !== "Anything Goes" && !TOPICS.some(t => t[0] === S.topic);
+  $("ownBox").classList.toggle("on", !!own);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-mode],[data-age],[data-level],[data-len],[data-topic]"); if (!b || !$("setup").contains(b)) return;
+  if (b.dataset.mode) S.mode = b.dataset.mode;
+  if (b.dataset.age) S.age = b.dataset.age;
+  if (b.dataset.level) S.level = b.dataset.level;
+  if (b.dataset.len) S.lenKey = b.dataset.len;
+  if (b.dataset.topic) { S.topic = b.dataset.topic; $("topicNote").textContent = ""; $("clarify").classList.add("hide"); }
+  paintSetup();
+});
+$("anyBtn").onclick = () => { S.topic = "Anything Goes"; $("topicNote").textContent = "A different subject every question."; $("clarify").classList.add("hide"); paintSetup(); };
+async function useOwn(){
+  const t = $("ownIn").value.trim();
+  if (t.length < 2) { toast("Type a topic first."); return; }
+  $("ownGo").disabled = true; $("topicNote").innerHTML = '<span class="hg hg-sm" aria-hidden="true"></span> Checking your topic…';
+  $("clarify").classList.add("hide");
+  try {
+    const r = await fetch("/api/quiz", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ part: "topic", age: S.age || "adults", topic: t }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.message || "failed");
+    if (!d.ok) { $("topicNote").textContent = d.say; S.topic = S.topic === t ? "" : S.topic; paintSetup(); return; }
+    if (d.clarify && d.choices && d.choices.length) {
+      $("topicNote").textContent = "";
+      $("clarify").innerHTML = `<b>Mr. Paul asks:</b> ${esc(d.clarify)}<div class="chips">${d.choices.map(c => `<button type="button" class="chip" data-pick="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
+      $("clarify").classList.remove("hide");
+      $("clarify").querySelectorAll("[data-pick]").forEach(c => c.onclick = () => { S.topic = c.dataset.pick; $("ownIn").value = c.dataset.pick; $("clarify").classList.add("hide"); $("topicNote").textContent = "Your topic: " + c.dataset.pick; paintSetup(); });
+      return;
+    }
+    S.topic = d.topic; $("ownIn").value = d.topic; $("topicNote").textContent = "Your topic: " + d.topic; paintSetup();
+  } catch (e) {
+    if (String(e.message).length < 120 && e.message !== "failed") $("topicNote").textContent = e.message;
+    else { S.topic = t; $("topicNote").textContent = "Your topic: " + t; paintSetup(); }
+  } finally { $("ownGo").disabled = false; }
+}
+$("ownGo").onclick = useOwn;
+$("ownIn").onkeydown = e => { if (e.key === "Enter") useOwn(); };
+paintSetup();
+
+// ---------- building the quiz ----------
+function makePlan(n){
+  const base = n === 20 ? { choice: 6, tf: 4, blank: 4, multi: 2, order: 2, match: 2 } : { choice: 3, tf: 2, blank: 2, multi: 1, order: 1, match: 1 };
+  let list = []; Object.entries(base).forEach(([f, c]) => { for (let i = 0; i < c; i++) list.push(f); });
+  for (let tries = 0; tries < 40; tries++) {
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    if (!list.some((f, i) => i && f === list[i - 1] && f !== "choice")) break;
+  }
+  return list;
+}
+$("startBtn").onclick = () => {
+  if (!S.age) { toast("Pick who's taking the quiz first."); return; }
+  if (!S.topic) { toast("Pick a topic, Anything Goes, or type your own."); return; }
+  startQuiz();
+};
+function startQuiz(){
+  S.practice = S.lenKey === "practice"; S.len = S.practice ? Infinity : parseInt(S.lenKey, 10); S.streak = 0; S.best = 0;
+  S.token++; S.plan = makePlan(S.practice ? 10 : S.len); S.qs = []; S.res = []; S.mp = []; S.idx = 0; S.failed = false; S.done = false; S.loading = false;
+  setPaused(false);
+  $("hudTopic").textContent = S.topic; $("hudLevel").textContent = AGES[S.age].label + " · " + LEVELS[S.level].label + (S.practice ? " · Practice" : "") + (S.mode === "game" ? " · vs Mr. Paul" : "");
+  document.querySelector(".progress").classList.toggle("hide", S.practice);
+  $("board").classList.toggle("hide", S.mode !== "game"); $("hudScore").classList.toggle("hide", S.mode === "game");
+  show("quiz"); updateHud(); waitScreen("Mr. Paul is writing your quiz…"); scrollTop();
+  fill();
+}
+// keep fetching questions in the background until the quiz is full
+async function fill(){
+  if (S.loading || S.qs.length >= S.len || S.failed) return;
+  if (S.practice && S.qs.length - S.idx >= 6) return;   // practice: stay a few questions ahead, no more
+  const tok = S.token; S.loading = true;
+  const start = S.qs.length, size = start === 0 ? 3 : Math.min(5, S.len - start);
+  while (S.plan.length < start + size) S.plan = S.plan.concat(makePlan(10));
+  const formats = S.plan.slice(start, start + size);
+  let ok = false;
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    try {
+      const r = await fetch("/api/quiz", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ part: "batch", age: S.age, level: S.level, topic: S.topic, count: size, formats, avoid: S.avoid.slice(-120) }) });
+      if (r.status === 402) { S.loading = false; if (tok === S.token) errorScreen("Members only. Join Learn...Wow! to keep quizzing."); return; }
+      const d = await r.json();
+      if (tok !== S.token) return;
+      if (!r.ok || !d.questions || !d.questions.length) throw new Error(d.message || "failed");
+      d.questions.forEach(q => { if (S.qs.length < S.len) { S.qs.push(q); S.avoid.push(q.q.slice(0, 80)); } });
+      ok = true;
+    } catch (e) { if (tok !== S.token) return; }
+  }
+  S.loading = false;
+  if (tok !== S.token) return;
+  if (!ok) {
+    if (S.qs.length > S.idx) { S.len = S.qs.length; updateHud(); return; }   // keep going with what we have
+    if (S.qs.length) { S.len = S.qs.length; updateHud(); finish(); return; }
+    S.failed = true; errorScreen("Mr. Paul dropped his quiz papers. Please try again."); return;
+  }
+  if (start === 0 || waitingForNext) { waitingForNext = false; renderQ(); }
+  if (S.qs.length < S.len) fill();
+}
+let waitingForNext = false;
+function waitScreen(text){ $("stage").innerHTML = `<div class="paper"><div class="wait"><span class="hg" aria-hidden="true"></span><div>${esc(text)}<br><span style="font-size:14px">Good questions take about 20 to 30 seconds.</span></div></div></div>`; }
+function errorScreen(text){ $("stage").innerHTML = `<div class="paper" style="text-align:center"><p class="qtext" style="font-size:20px">${esc(text)}</p><div class="btnrow"><button class="go" type="button" id="retryBtn">↺ Try again</button><button class="go ghost" style="color:var(--ink);border-color:#b9c6e0" type="button" id="errHome">⌂ Back to Start</button></div></div>`; $("retryBtn").onclick = startQuiz; $("errHome").onclick = backToStart; }
+function updateHud(){
+  const right = fmtPts(S.res.reduce((s, r) => s + (r ? r.pts : 0), 0));
+  $("hudScore").textContent = `Score: ${right} of ${S.res.filter(Boolean).length}` + (S.practice && S.streak > 1 ? ` · 🔥 ${S.streak} in a row` : "");
+  if (S.mode === "game") { const you = S.res.reduce((s, r) => s + (r ? r.pts : 0), 0), mp = mpTotal(); $("ptsYou").textContent = fmtPts(you); $("ptsMp").textContent = fmtPts(mp); $("bYou").classList.toggle("lead", you > mp); $("bMp").classList.toggle("lead", mp > you); }
+  if (!S.practice) $("prog").style.width = Math.round(100 * S.res.filter(Boolean).length / S.len) + "%";
+}
+
+// ---------- show a question ----------
+function photoHtml(img){ return img && img.src ? `<div class="photo"><img src="${esc(img.src)}" alt="Photo for this question" onerror="this.parentNode.remove()"><div class="credit">Photo: <a href="${esc(img.link || "https://en.wikipedia.org")}" target="_blank" rel="noopener">Wikipedia</a></div></div>` : ""; }
+function diagramHtml(svg){ const clean = cleanSvg(svg); return clean ? `<div class="diagram">${clean}</div>` : ""; }
+function cleanSvg(raw){
+  try {
+    const doc = new DOMParser().parseFromString(String(raw || ""), "image/svg+xml");
+    const root = doc.documentElement; if (!root || root.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return "";
+    const okTags = /^(svg|g|rect|circle|ellipse|line|polyline|polygon|path|text|tspan|defs|marker|title)$/i;
+    (function walk(n){ [...n.children].forEach(c => { if (!okTags.test(c.nodeName)) { c.remove(); return; } [...c.attributes].forEach(a => { if (/^on|href/i.test(a.name) || /javascript:/i.test(a.value)) c.removeAttribute(a.name); }); walk(c); }); })(root);
+    [...root.attributes].forEach(a => { if (/^on|href|^width$|^height$/i.test(a.name)) root.removeAttribute(a.name); });
+    root.setAttribute("role", "img"); root.setAttribute("aria-label", "Diagram");
+    return new XMLSerializer().serializeToString(root);
+  } catch (e) { return ""; }
+}
+function renderQ(){
+  if (S.done) return;
+  const q = S.qs[S.idx];
+  if (!q) { waitingForNext = true; waitScreen("Mr. Paul is writing your next questions…"); if (!S.loading) fill(); return; }
+  const n = S.idx + 1;
+  let body = "";
+  if (q.format === "choice") body = `<div class="mc">${q.options.map((o, i) => `<button type="button" class="ans" data-i="${i}"><span class="k">${"ABCD"[i]}</span><span>${esc(o)}</span></button>`).join("")}</div>`;
+  else if (q.format === "tf") body = `<div class="tfrow"><button type="button" class="tfbtn fact" data-tf="1">👍 True</button><button type="button" class="tfbtn fic" data-tf="0">👎 False</button></div>`;
+  else if (q.format === "blank") body = `<p class="typehint">Type the missing word in the blank, then tap Check. Close spelling counts.</p><button type="button" class="checkbtn" id="typeGo">Check</button>`;
+  else if (q.format === "multi") body = `<p class="typehint">Pick every right answer. There's more than one.</p><div class="mc">${q.options.map((o, i) => `<button type="button" class="ans" data-m="${i}"><span class="box"></span><span>${esc(o)}</span></button>`).join("")}</div><div style="margin-top:12px"><button type="button" class="checkbtn" id="multiGo" disabled>Check my answers</button></div>`;
+  else if (q.format === "match") {
+    const rights = shuffledNotSorted(q.pairs.map(p => p.right));
+    body = `<div class="taphint">Tap an item on the left, then its match on the right. Tap a matched item to undo it.</div>
+      <div class="matchgrid"><div class="mcol">${q.pairs.map((p, i) => `<button type="button" class="mitem" data-l="${i}"><span class="tagc"></span><span>${esc(p.left)}</span></button>`).join("")}</div>
+      <div class="mcol">${rights.map(r => `<button type="button" class="mitem" data-r="${esc(r)}"><span class="tagc"></span><span>${esc(r)}</span></button>`).join("")}</div></div>
+      <div style="margin-top:12px"><button type="button" class="checkbtn" id="matchGo" disabled>Check my matches</button></div><div id="matchFix"></div>`;
+  }
+  else if (q.format === "order") {
+    const shown = shuffledNotSorted(q.items);
+    body = `<div class="order"><div class="lbl">Order: ${esc(q.order_label)}</div><div class="taphint">Tap the items in order. Tap a numbered line to take an item back.</div>
+      <div class="slots">${[0, 1, 2, 3].map(i => `<button type="button" class="slot" data-slot="${i}"><span class="no">${i + 1}</span><span class="txt"></span></button>`).join("")}</div>
+      <div class="pool">${shown.map(t => `<button type="button" class="chipq" data-item="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <button type="button" class="checkbtn" id="orderGo" disabled>Check my order</button></div>`;
+  }
+  const before = (q.picture === "before" ? photoHtml(q.image) : "") + (q.diagram_when === "before" ? diagramHtml(q.diagram) : "");
+  $("stage").innerHTML = `<div class="paper" id="paper"><div class="stamp">POP QUIZ</div>
+    <div class="qmeta"><span class="qnum">Question ${n}${S.practice ? "" : " of " + S.len}</span><span class="fmt">${FMT[q.format]}</span></div>
+    <div class="qtext">${q.format === "blank" ? esc(q.q).replace("____", '<input class="blankin" id="typeIn" maxlength="60" autocomplete="off" aria-label="The missing word">') : esc(q.q)}</div>${before ? `<div class="media">${before}</div>` : ""}
+    <div id="answerArea">${body}</div>${mpCardHtml()}<div id="fbArea"></div></div>`;
+  startMrPaul(q);
+  wireAnswer(q);
+  updateHud();
+  if (n > 1) scrollTop();
+  if (!S.loading && S.qs.length < S.len) fill();
+}
+function shuffledNotSorted(items){
+  let a = items.slice();
+  for (let t = 0; t < 10; t++) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } if (a.some((x, i) => x !== items[i])) break; }
+  return a;
+}
+function wireAnswer(q){
+  const area = $("answerArea");
+  if (q.format === "choice") area.querySelectorAll(".ans").forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, ok = i === q.correct;
+    area.querySelectorAll(".ans").forEach(x => { x.disabled = true; if (+x.dataset.i === q.correct) x.classList.add("right"); });
+    if (!ok) b.classList.add("wrong");
+    answered(q, ok ? 1 : 0, q.options[i]);
+  });
+  if (q.format === "tf") area.querySelectorAll(".tfbtn").forEach(b => b.onclick = () => {
+    const pick = b.dataset.tf === "1", ok = pick === q.correct;
+    area.querySelectorAll(".tfbtn").forEach(x => { x.disabled = true; x.classList.add(x === b ? "pick" : "dim"); });
+    answered(q, ok ? 1 : 0, pick ? "True" : "False");
+  });
+  if (q.format === "blank") {
+    const go = async () => {
+      const g = $("typeIn").value.trim(); if (!g) { toast("Type an answer first."); return; }
+      $("typeIn").disabled = true; $("typeGo").disabled = true;
+      let ok = localMatch(g, [q.answer].concat(q.aliases || []));
+      if (ok === null) {
+        $("typeGo").innerHTML = '<span class="hg hg-sm" aria-hidden="true"></span>';
+        try { const r = await fetch("/api/quiz", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ part: "judge", answer: q.answer, aliases: q.aliases, q: q.q, guess: g }) }); const d = await r.json(); ok = !!d.correct; }
+        catch (e) { ok = false; }
+        $("typeGo").textContent = "Check";
+      }
+      $("typeIn").classList.add(ok ? "ok" : "no"); $("typeGo").classList.add("hide");
+      answered(q, ok ? 1 : 0, g);
+    };
+    $("typeGo").onclick = go; $("typeIn").onkeydown = e => { if (e.key === "Enter") go(); };
+    setTimeout(() => { try { $("typeIn").focus({ preventScroll: true }); } catch(e){} }, 50);
+  }
+  if (q.format === "multi") {
+    const picked = new Set();
+    area.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+      const i = +b.dataset.m; if (picked.has(i)) picked.delete(i); else picked.add(i);
+      b.classList.toggle("picked", picked.has(i)); b.querySelector(".box").textContent = picked.has(i) ? "✓" : "";
+      $("multiGo").disabled = !picked.size;
+    });
+    $("multiGo").onclick = () => {
+      const right = new Set(q.correct);
+      let hit = 0, wrong = 0; picked.forEach(i => right.has(i) ? hit++ : wrong++);
+      const pts = Math.max(0, (hit - wrong) / right.size);   // partial credit: each right pick counts, each wrong pick takes one back
+      area.querySelectorAll("[data-m]").forEach(b => { const i = +b.dataset.m; b.disabled = true;
+        if (picked.has(i)) b.classList.add(right.has(i) ? "right" : "wrong"); else if (right.has(i)) b.classList.add("missed"); });
+      $("multiGo").classList.add("hide");
+      answered(q, Math.round(pts * 100) / 100, [...picked].map(i => q.options[i]).join(", "), `You got ${hit} of ${right.size} right picks${wrong ? ` and ${wrong} wrong` : ""}.`,
+        { wrong: [...picked].filter(i => !right.has(i)).map(i => q.options[i]), missed: [...right].filter(i => !picked.has(i)).map(i => q.options[i]) });
+    };
+  }
+  if (q.format === "match") {
+    const COLORS = ["#2563eb", "#db2777", "#16a34a", "#ea580c"];
+    const link = {}; let sel = null;   // link[leftIndex] = right text
+    const paint = () => {
+      const used = Object.values(link);
+      area.querySelectorAll("[data-l]").forEach(b => { const i = +b.dataset.l, t = b.querySelector(".tagc");
+        b.classList.toggle("sel", sel === i); t.style.background = link[i] != null ? COLORS[i] : ""; t.textContent = link[i] != null ? i + 1 : ""; });
+      area.querySelectorAll("[data-r]").forEach(b => { const li = Object.keys(link).find(k => link[k] === b.dataset.r), t = b.querySelector(".tagc");
+        t.style.background = li != null ? COLORS[li] : ""; t.textContent = li != null ? +li + 1 : ""; });
+      $("matchGo").disabled = used.length !== q.pairs.length;
+    };
+    area.querySelectorAll("[data-l]").forEach(b => b.onclick = () => { const i = +b.dataset.l; if (link[i] != null) { delete link[i]; sel = i; } else sel = sel === i ? null : i; paint(); });
+    area.querySelectorAll("[data-r]").forEach(b => b.onclick = () => {
+      const r = b.dataset.r, owner = Object.keys(link).find(k => link[k] === r);
+      if (owner != null) { delete link[owner]; paint(); return; }
+      if (sel == null) { toast("Tap an item on the left first."); return; }
+      link[sel] = r; sel = null; paint();
+    });
+    $("matchGo").onclick = () => {
+      let hit = 0;
+      q.pairs.forEach((p, i) => { const ok = link[i] === p.right; if (ok) hit++;
+        area.querySelector(`[data-l="${i}"]`).classList.add(ok ? "right" : "wrong");
+        const rb = [...area.querySelectorAll("[data-r]")].find(b => b.dataset.r === link[i]); if (rb) rb.classList.add(ok ? "right" : "wrong"); });
+      area.querySelectorAll(".mitem").forEach(b => b.disabled = true); $("matchGo").classList.add("hide");
+      answered(q, hit / q.pairs.length, q.pairs.map((p, i) => p.left + " → " + link[i]).join("; "), `You matched ${hit} of ${q.pairs.length} correctly.`);
+    };
+  }
+  if (q.format === "order") {
+    const placed = [null, null, null, null];
+    const paint = () => {
+      area.querySelectorAll(".slot").forEach((s, i) => { s.classList.toggle("filled", !!placed[i]); s.querySelector(".txt").textContent = placed[i] || ""; });
+      area.querySelectorAll(".chipq").forEach(c => c.classList.toggle("used", placed.includes(c.dataset.item)));
+      $("orderGo").disabled = placed.includes(null);
+    };
+    area.querySelectorAll(".chipq").forEach(c => c.onclick = () => { if (placed.includes(c.dataset.item)) return; const i = placed.indexOf(null); if (i >= 0) { placed[i] = c.dataset.item; paint(); } });
+    area.querySelectorAll(".slot").forEach((s, i) => s.onclick = () => { if (s.disabled) return; placed[i] = null; paint(); });
+    $("orderGo").onclick = () => {
+      const ok = placed.every((t, i) => t === q.items[i]);
+      area.querySelectorAll(".slot").forEach((s, i) => { s.disabled = true; s.classList.add(placed[i] === q.items[i] ? "right" : "wrong"); });
+      area.querySelectorAll(".chipq").forEach(c => c.disabled = true);
+      $("orderGo").classList.add("hide"); area.querySelector(".pool").classList.add("hide"); area.querySelector(".taphint").classList.add("hide");
+      answered(q, ok ? 1 : 0, placed.join(" → "));
+    };
+  }
+}
+// typed answers: quick spelling-friendly check before asking Mr. Paul
+const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100 };
+function norm(s){ return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.\s]/g, " ").replace(/\b(the|a|an)\b/g, " ").split(/\s+/).filter(Boolean).map(w => NUMW[w] != null ? String(NUMW[w]) : w).join(" ").replace(/\.$/, "").trim(); }
+function lev(a, b){ const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+function localMatch(guess, answers){
+  const g = norm(guess); if (!g) return false;
+  for (const a of answers) {
+    const t = norm(a); if (!t) continue;
+    if (g === t) return true;
+    if (/^\d+(\.\d+)?$/.test(t)) continue;           // numbers must match exactly (or go to the judge)
+    const allow = t.length >= 9 ? 2 : t.length >= 5 ? 1 : 0;
+    if (allow && lev(g, t) <= allow) return true;
+  }
+  return null; // not sure: let Mr. Paul judge
+}
+
+// ---------- after an answer: right/wrong, Here's why, pictures, Ask Mr. Paul ----------
+function answered(q, pts, given, partNote, info){
+  const ok = pts >= 1;
+  S.res[S.idx] = { pts, correct: ok, given };
+  S.streak = ok ? S.streak + 1 : 0; S.best = Math.max(S.best, S.streak);
+  if (ok) sfxRight(); else if (pts > 0) sfxPartial(); else sfxWrong();
+  const game = S.mode === "game", mp = game ? revealMrPaul(q) : null;
+  updateHud();
+  const shownPhoto = q.picture === "before";
+  const after = (!shownPhoto && q.picture === "after" ? photoHtml(q.image) : "") + (q.diagram_when === "after" ? diagramHtml(q.diagram) : "");
+  const last = S.idx + 1 >= S.len;
+  const answerLine = q.format === "tf" ? `This one is <b>${q.correct ? "True" : "False"}</b>.`
+    : q.format === "order" ? `The right order: <b>${q.items.map(esc).join(" → ")}</b>`
+    : q.format === "multi" ? `${partNote ? esc(partNote) + " " : ""}The right answers: <b>${esc(q.answer)}</b>`
+    : q.format === "match" ? `${partNote ? esc(partNote) : ""}<ul class="fixlist">${q.pairs.map(p => `<li><b>${esc(p.left)}</b> → ${esc(p.right)}</li>`).join("")}</ul>`
+    : `The answer: <b>${esc(q.answer)}</b>`;
+  // teaching: "Let's fix it" when wrong (or partly), "Go deeper" when right
+  const steps = (q.steps && q.steps.length) ? `<ol class="steps${ok ? " ok" : ""}">${q.steps.map(s => `<li>${s}</li>`).join("")}</ol>` : "";
+  const sol = q.solution ? `<div class="sol">${diagramHtml(q.solution)}</div>` : "";
+  let fixNotes = [];
+  if (!ok) {
+    if (q.format === "choice") { const n = (q.notes || {})[String(given).trim().toLowerCase()]; if (n) fixNotes.push(`You picked <b>${esc(given)}</b>. ${n}`); }
+    else if (q.format === "multi" && info) {
+      info.wrong.forEach(o => { const n = (q.notes || {})[o.toLowerCase()]; fixNotes.push(`<b>${esc(o)}</b>: ${n || "this one doesn't belong."}`); });
+      if (info.missed.length) fixNotes.push(`You missed: <b>${info.missed.map(esc).join(", ")}</b>.`);
+    }
+    else if (q.mistake) fixNotes.push(q.mistake);
+  }
+  const teach = ok
+    ? `<div class="why"><h4>Here's why it's right</h4>${q.why}${steps}${sol}</div>${q.deeper ? `<div class="deeper"><h4>🚀 Go deeper</h4>${q.deeper}</div>` : ""}`
+    : `<div class="fix"><h4>${pts > 0 ? "◐ What you got, and what you missed" : "🛠️ Let's fix it"}</h4>${fixNotes.map(n => `<div style="margin-bottom:6px">${n}</div>`).join("")}${q.why}${steps}${sol}</div>${pts > 0 && q.deeper ? `<div class="deeper"><h4>🚀 Go deeper</h4>${q.deeper}</div>` : ""}`;
+  $("fbArea").innerHTML = `<div class="fb">
+    <div class="verdict ${ok ? "ok" : pts > 0 ? "ok" : "no"}" ${!ok && pts > 0 ? 'style="color:#b7791f"' : ""}>${ok ? "✔ " + pick(["Right!", "Nailed it!", "Correct!", "You got it!", "A+ answer!"]) : pts > 0 ? "◐ Partly right!" : "✘ " + pick(["Not quite.", "Good try.", "Almost.", "Not this time."])}</div>
+    <div class="theans">${answerLine}</div>
+    ${game ? hostLine(pts, mp.pts) : ""}
+    ${teach}
+    ${after ? `<div class="media" style="margin-top:12px">${after}</div>` : ""}
+    ${q.ai_image ? `<button type="button" class="ai-btn" id="aiBtn">✨ See a Realistic AI Image</button><div class="ai-wait hide" id="aiWait"><span class="hg hg-sm" aria-hidden="true"></span><span>Making a realistic picture (about 30 seconds)…</span></div><div class="ai-box hide" id="aiBox"><img id="aiImg" alt=""><div class="ai-label">Made by AI to help you picture it. Not a real photo.</div></div><div class="ai-note hide" id="aiNote"></div>` : ""}
+    <div class="askbox"><button type="button" class="askbtn" id="askOpen">🙋 Ask Mr. Paul about this</button>
+      <div class="hide" id="askWrap"><div class="typehint" style="margin-top:6px">For example: Why is that? Can you explain it another way?</div><div class="askrow"><input id="askIn" maxlength="300" autocomplete="off" aria-label="Your question for Mr. Paul"><button type="button" id="askGo">Ask</button></div><div id="askOut"></div></div></div>
+    <div class="nextbar">${S.practice ? `<button type="button" class="go ghost" style="color:var(--ink);border-color:#b9c6e0;font-size:16px;padding:10px 18px;margin-right:10px" id="doneBtn">🏁 I'm done</button>` : ""}<button type="button" class="next" id="nextBtn">${last ? "See my results 🏁" : "Next question →"}</button></div></div>`;
+  if (q.ai_image) $("aiBtn").onclick = () => makeAiImage(q);
+  $("askOpen").onclick = () => { $("askWrap").classList.toggle("hide"); if (!$("askWrap").classList.contains("hide")) $("askIn").focus({ preventScroll: true }); };
+  wireAsk($("askIn"), $("askGo"), $("askOut"), () => ({ q: q.q, answer: q.format === "tf" ? (q.correct ? "True" : "False") : q.answer, why: q.why }));
+  $("nextBtn").onclick = () => { if (last) finish(); else { S.idx++; renderQ(); } };
+  if ($("doneBtn")) $("doneBtn").onclick = () => finish();
+  setTimeout(() => { try { $("fbArea").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch(e){} }, 60);
+}
+
+// ---------- Beat Mr. Paul: his answer is decided when the question appears and stays face down until you answer ----------
+const MP_ACC = { easy: .65, moderate: .75, hard: .85 };   // how often Mr. Paul gets it fully right
+const MP_RIGHT = ["Easy one! I knew that from teaching it.", "Yes! Mr. Paul still has it.", "Got it. I've been reading up!", "That one's on my classroom wall."];
+const MP_WRONG = ["Ugh, I always mix those two up!", "Oops. Don't tell my students.", "Well, that's embarrassing.", "I was SO sure about that one.", "My brain took a coffee break."];
+const MP_PART = ["Half right counts for something, right?", "So close! I'll take the partial credit.", "Got some of them. Not all."];
+function mrPaulPlan(q){
+  const right = Math.random() < (MP_ACC[S.level] || .75);
+  if (right) return { pts: 1, given: q.format === "tf" ? (q.correct ? "True" : "False") : q.format === "choice" ? q.answer : q.format === "multi" ? q.answer : q.format === "blank" ? q.answer : q.format === "order" ? q.items.join(" → ") : "all four matched" };
+  if (q.format === "choice") { const wrongs = q.options.filter((o, i) => i !== q.correct); const t = wrongs.find(o => o.toLowerCase() === (q.tempting || "").toLowerCase()) || pick(wrongs); return { pts: 0, given: t }; }
+  if (q.format === "tf") return { pts: 0, given: q.correct ? "False" : "True" };
+  if (q.format === "blank") return { pts: 0, given: q.tempting || "(left it blank)" };
+  if (q.format === "order") { const a = q.items.slice(), i = Math.floor(Math.random() * 3); [a[i], a[i + 1]] = [a[i + 1], a[i]]; return { pts: 0, given: a.join(" → ") }; }
+  if (q.format === "multi") {   // misses one right pick (partial credit), or adds a wrong one
+    const rights = q.correct.map(i => q.options[i]), wrongs = q.options.filter((o, i) => !q.correct.includes(i));
+    if (Math.random() < .5 && rights.length > 1) { const keep = rights.slice(0, -1); return { pts: Math.round(100 * keep.length / rights.length) / 100, given: keep.join(", ") }; }
+    const extra = pick(wrongs); return { pts: Math.round(100 * Math.max(0, (rights.length - 1) / rights.length)) / 100, given: rights.concat([extra]).join(", ") };
+  }
+  if (q.format === "match") return { pts: .5, given: "mixed up two of the matches" };
+  return { pts: 0, given: "—" };
+}
+function mpFace(){ const f = document.querySelector(".mphost .mpfig"); return f ? f.innerHTML : "👨‍🏫"; }
+function mpCardHtml(){ return S.mode === "game" ? `<div class="mpcard" id="mpCard"><div class="face">${mpFace()}</div><div class="txt" id="mpTxt">🤔 Mr. Paul is thinking…</div></div>` : ""; }
+function startMrPaul(q){
+  if (S.mode !== "game") return;
+  if (!S.mp[S.idx]) S.mp[S.idx] = Object.assign(mrPaulPlan(q), { shown: false });
+  const idx = S.idx;
+  setTimeout(() => { if (S.idx !== idx || S.mp[idx].shown || !$("mpTxt")) return; $("mpCard").classList.add("locked"); $("mpTxt").innerHTML = `🔒 Mr. Paul locked in his answer: <span class="facedown">? ? ?</span><br><span style="font-size:14px;color:#55648a">You'll see it after you answer.</span>`; }, 1200 + Math.random() * 2200);
+}
+function revealMrPaul(q){
+  const m = S.mp[S.idx]; if (!m) return { pts: 0 };
+  m.shown = true;
+  const cls = m.pts >= 1 ? "right" : m.pts > 0 ? "part" : "wrong";
+  const line = m.pts >= 1 ? pick(MP_RIGHT) : m.pts > 0 ? pick(MP_PART) : pick(MP_WRONG);
+  if ($("mpCard")) { $("mpCard").className = "mpcard " + cls; $("mpTxt").innerHTML = `<b>Mr. Paul answered:</b> ${esc(m.given)} ${m.pts >= 1 ? "✔" : m.pts > 0 ? "◐" : "✘"}<br><i>"${esc(line)}"</i>`; }
+  return m;
+}
+function hostLine(you, mp){
+  const t = you > mp ? pick(["Point to you!", "You win this round!", "Mr. Paul didn't see that coming!"]) : mp > you ? pick(["Mr. Paul takes this one.", "Round goes to Mr. Paul.", "Mr. Paul edges ahead on this one."]) : you >= 1 ? pick(["You both got it!", "Great minds! Both right.", "A point for each of you."]) : you > 0 ? "Even split this round." : pick(["Neither of you got it this time!", "Stumped you both!", "Nobody scores on this one."]);
+  return `<div class="host"><span class="mic">🎤</span><div><b>Host:</b> ${t} Here's the answer, explained.</div></div>`;
+}
+function mpTotal(){ return S.mp.reduce((s, m, i) => s + (m && m.shown ? m.pts : 0), 0); }
+
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const fmtPts = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
+function wireAsk(input, btn, out, ctx){
+  const go = async () => {
+    const ask = input.value.trim(); if (!ask) { toast("Type your question first."); return; }
+    btn.disabled = true; out.innerHTML = '<div class="ai-wait"><span class="hg hg-sm" aria-hidden="true"></span><span>Mr. Paul is thinking…</span></div>';
+    try {
+      const c = ctx();
+      const r = await fetch("/api/quiz", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ part: "more", age: S.age, topic: S.topic, q: c.q, answer: c.answer, why: c.why, ask }) });
+      const d = await r.json();
+      if (!r.ok || !d.reply) throw new Error();
+      out.innerHTML = `<div class="reply">${d.reply}</div>`; input.value = "";
+    } catch (e) { out.innerHTML = '<div class="ai-note">Mr. Paul couldn\'t answer just now. Please try again.</div>'; }
+    btn.disabled = false;
+  };
+  btn.onclick = go; input.onkeydown = e => { if (e.key === "Enter") go(); };
+}
+async function makeAiImage(q){
+  $("aiBtn").classList.add("hide"); $("aiNote").classList.add("hide"); $("aiWait").classList.remove("hide");
+  try {
+    const r = await fetch("/api/aiimage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: q.ai_image }) });
+    const d = await r.json().catch(() => ({}));
+    if (!$("aiWait")) return;
+    $("aiWait").classList.add("hide");
+    if (!r.ok || !d.data) throw new Error(d.error || "");
+    $("aiImg").src = "data:" + d.type + ";base64," + d.data; $("aiImg").alt = "AI picture: " + q.answer;
+    $("aiBox").classList.remove("hide");
+  } catch (e) {
+    if (!$("aiNote")) return;
+    $("aiWait").classList.add("hide"); $("aiNote").textContent = e.message || "The picture couldn't be made this time."; $("aiNote").classList.remove("hide");
+    $("aiBtn").textContent = "✨ Try the Realistic AI Image again"; $("aiBtn").classList.remove("hide");
+  }
+}
+
+// ---------- sound: cheers, dings and yays for right answers; awww and a boomp for wrong ones ----------
+// Made right in the browser (Web Audio), so there are no sound files. On by default; the switch lasts for this visit.
+let soundOn = true, AC = null;
+function ac(){ if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } } if (AC.state === "suspended") AC.resume(); return AC; }
+function paintSound(){ ["soundBtn", "soundBtn2"].forEach(id => { const b = $(id); if (b) b.textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off"; }); }
+function toggleSound(){ soundOn = !soundOn; paintSound(); if (soundOn) tone(880, 0, .15, "sine", .25); toast(soundOn ? "Sound on" : "Sound off"); }
+$("soundBtn").onclick = toggleSound; $("soundBtn2").onclick = toggleSound;
+function tone(f, at, dur, type, vol, f2){
+  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
+  const o = c.createOscillator(), g = c.createGain(); o.type = type || "sine"; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || .3, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .05);
+}
+function noise(at, dur, vol, lo, hi){   // crowd-like cheer: filtered noise that swells and fades
+  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
+  const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (0.6 + 0.4 * Math.sin(i / 900));
+  const s = c.createBufferSource(); s.buffer = buf;
+  const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(lo, t); bp.frequency.linearRampToValueAtTime(hi, t + dur * .4); bp.Q.value = .8;
+  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * .25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(bp).connect(g).connect(c.destination); s.start(t); s.stop(t + dur);
+}
+function yay(at){   // a cheerful rising "yaaay" voice-like sweep
+  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
+  const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain();
+  o.type = "sawtooth"; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(620, t + .18); o.frequency.exponentialRampToValueAtTime(560, t + .55);
+  v.frequency.value = 6; vg.gain.value = 9; v.connect(vg).connect(o.frequency);
+  f.type = "bandpass"; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(1500, t + .3); f.Q.value = 3;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + .05); g.gain.exponentialRampToValueAtTime(0.0001, t + .6);
+  o.connect(f).connect(g).connect(c.destination); o.start(t); v.start(t); o.stop(t + .65); v.stop(t + .65);
+}
+function aww(at){   // a falling, sympathetic "awwww"
+  const c = ac(); if (!c || !soundOn) return; const t = c.currentTime + at;
+  const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain();
+  o.type = "sawtooth"; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(230, t + .8);
+  v.frequency.value = 5; vg.gain.value = 7; v.connect(vg).connect(o.frequency);
+  f.type = "lowpass"; f.frequency.setValueAtTime(1300, t); f.frequency.linearRampToValueAtTime(600, t + .8);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.2, t + .08); g.gain.exponentialRampToValueAtTime(0.0001, t + .85);
+  o.connect(f).connect(g).connect(c.destination); o.start(t); v.start(t); o.stop(t + .9); v.stop(t + .9);
+}
+function sfxRight(){
+  const mix = Math.floor(Math.random() * 3);
+  tone(1047, 0, .35, "sine", .28); tone(1319, .09, .35, "sine", .24); tone(1568, .18, .5, "sine", .22);   // happy ding-ding-ding
+  if (mix !== 1) noise(.15, 1.1, .16, 700, 2200);   // cheers
+  if (mix !== 2) yay(.2);                            // yay!
+}
+function sfxWrong(){
+  tone(140, 0, .32, "sine", .45, 70); tone(110, .02, .3, "triangle", .2, 60);   // boomp
+  if (Math.random() < .75) aww(.25);                                          // awww
+}
+function sfxPartial(){ tone(880, 0, .3, "sine", .25); tone(1047, .1, .4, "sine", .22); }
+function sfxFinale(){ [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .12, .45, "triangle", .22)); noise(.3, 1.6, .18, 600, 2400); yay(.45); }
+
+// ---------- controls: Pause, Stop, Restart, Close, Back to Start ----------
+function setPaused(p){ S.paused = p; $("pauseCover").classList.toggle("hide", !p); $("pauseBtn").textContent = p ? "▶ Continue" : "⏸ Pause"; }
+$("pauseBtn").onclick = () => setPaused(!S.paused);
+$("resumeBtn").onclick = () => setPaused(false);
+$("stopBtn").onclick = () => { if (!S.res.filter(Boolean).length) { if (confirm("Stop this quiz? You haven't answered any questions yet.")) backToStart(); return; } if (S.practice || confirm("Stop now and see your results so far?")) finish(!S.practice); };
+$("restartBtn").onclick = () => { if (confirm("Restart with brand-new questions? Same age group, level and topic.")) startQuiz(); };
+$("closeBtn").onclick = () => { setPaused(false); show("closedCard"); scrollTop(); };
+$("reopenBtn").onclick = () => { show("quiz"); scrollTop(); };
+$("closedHome").onclick = () => backToStart();
+$("homeBtn").onclick = () => { if (!S.done && S.res.filter(Boolean).length && !confirm("Leave this quiz and go back to the start?")) return; backToStart(); };
+function backToStart(){ S.token++; S.done = true; setPaused(false); show("setup"); scrollTop(); }
+
+// ---------- results ----------
+function finish(stopped){
+  S.done = true; S.token++; setPaused(false);
+  const answered = S.qs.map((q, i) => ({ q, r: S.res[i] })).filter(x => x.r);
+  const total = answered.length, rawRight = answered.reduce((s, x) => s + x.r.pts, 0), right = fmtPts(rawRight);
+  const pct = total ? Math.round(100 * rawRight / total) : 0;
+  const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 40 ? 1 : 0;
+  const msg = pct === 100 ? "A perfect paper! Mr. Paul is putting a gold star on this one."
+    : pct >= 80 ? "Excellent work! You really know your stuff."
+    : pct >= 60 ? "Nice job! A little review and you'll ace the next one."
+    : pct >= 40 ? "Good effort! Look over the ones you missed below. That's how the learning sticks."
+    : "Every expert started here. Read through the explanations below and try again. You'll be surprised how much you remember.";
+  const game = S.mode === "game", mpPts = game ? answered.reduce((s, x, i) => s + ((S.mp[S.qs.indexOf(x.q)] || {}).pts || 0), 0) : 0;
+  const gameHtml = game ? (() => {
+    const res = rawRight > mpPts ? ["win", "🏆 You beat Mr. Paul!"] : rawRight < mpPts ? ["lose", "Mr. Paul wins this one!"] : ["tie", "It's a tie!"];
+    const line = res[0] === "win" ? "\"Well played! I'll study harder for the rematch.\" — Mr. Paul" : res[0] === "lose" ? "\"Good game! Want a rematch? I bet you'll get me next time.\" — Mr. Paul" : "\"Dead even! We need a tiebreaker.\" — Mr. Paul";
+    return `<div class="winner ${res[0]}">${res[1]}</div><div class="finalboard"><div class="${rawRight >= mpPts ? "ahead" : ""}">🙋 You<b>${right}</b></div><div class="${mpPts >= rawRight ? "ahead" : ""}">👨‍🏫 Mr. Paul<b>${fmtPts(mpPts)}</b></div></div><div class="msg" style="text-align:center;font-style:italic;margin-bottom:6px">${line}</div>`;
+  })() : "";
+  const fmtRows = Object.keys(FMT).map(f => { const a = answered.filter(x => x.q.format === f); return `<div>${FMT[f].replace(/^\S+\s/, "")}<b>${a.length ? fmtPts(a.reduce((s, x) => s + x.r.pts, 0)) + "/" + a.length : "–"}</b></div>`; }).join("");
+  const item = x => {
+    const q = x.q, ans = q.format === "tf" ? (q.correct ? "True" : "False") : q.answer;
+    return `<div class="ritem ${x.r.correct ? "ok" : ""}"><div class="rq">${esc(q.q)}</div><div class="ra">${x.r.correct ? "✔" : x.r.pts > 0 ? "◐ Partly right." : "✘"} You said: <b>${esc(x.r.given)}</b>${x.r.correct ? "" : ` · Answer: <b>${esc(ans)}</b>`}</div>${S.mode === "game" && S.mp[S.qs.indexOf(q)] ? `<div class="ra">👨‍🏫 Mr. Paul said: <b>${esc(S.mp[S.qs.indexOf(q)].given)}</b> ${S.mp[S.qs.indexOf(q)].pts >= 1 ? "✔" : S.mp[S.qs.indexOf(q)].pts > 0 ? "◐" : "✘"}</div>` : ""}<div class="rw">${q.why}</div></div>`;
+  };
+  const missed = answered.filter(x => !x.r.correct), got = answered.filter(x => x.r.correct);
+  $("results").innerHTML = `<div class="paper"><div class="stamp">GRADED</div>
+    ${game ? gameHtml : ""}<div class="score"><div class="qnum">${esc(S.topic)} · ${AGES[S.age].label} · ${LEVELS[S.level].label}${stopped ? " · stopped early" : ""}${S.practice ? " · Practice" : ""}</div>
+      <div class="big">${right} / ${total}</div><div class="pct">${pct}%</div><div class="stars">${"⭐".repeat(stars)}${"☆".repeat(3 - stars)}</div><div class="msg">${msg}</div>${S.practice && S.best > 1 ? `<div class="msg" style="margin-top:4px">🔥 Best streak: ${S.best} in a row</div>` : ""}</div>
+    <div class="byfmt">${fmtRows}</div>
+    <div class="review">
+      ${missed.length ? `<h3>Let's review the ones you missed</h3>${missed.map(item).join("")}` : `<h3>You didn't miss a single one!</h3>`}
+      ${got.length ? `<button type="button" class="toggle" id="gotToggle">Show the ${got.length} you got right</button><div class="hide" id="gotList">${got.map(item).join("")}</div>` : ""}
+    </div>
+    <div class="askbox" style="margin-top:16px"><h3 style="font:800 20px var(--head);margin:0 0 4px">🙋 Questions for Mr. Paul?</h3><div class="typehint">Ask about anything in this quiz. For example: Explain question 3 another way.</div><div class="askrow"><input id="endAsk" maxlength="300" autocomplete="off" aria-label="Your question for Mr. Paul"><button type="button" id="endGo">Ask</button></div><div id="endOut"></div></div>
+    <div class="copybox"><b>Want another look?</b> Copy your results and paste them into ChatGPT, Gemini or Claude for more explanations and new practice questions.<br><button type="button" id="copyBtn">📋 Copy my results</button></div>
+    <div class="btnrow" style="margin-top:18px"><button class="go" type="button" id="againBtn">↺ ${S.mode === "game" ? "Rematch!" : S.practice ? "Keep practicing" : "Try again with new questions"}</button><button class="go ghost" style="color:var(--ink);border-color:#b9c6e0" type="button" id="newBtn">⌂ Pick a new quiz</button></div></div>`;
+  show("results"); scrollTop();
+  if ($("gotToggle")) $("gotToggle").onclick = () => { const l = $("gotList"); l.classList.toggle("hide"); $("gotToggle").textContent = (l.classList.contains("hide") ? "Show" : "Hide") + ` the ${got.length} you got right`; };
+  wireAsk($("endAsk"), $("endGo"), $("endOut"), () => ({ q: "A question about the quiz they just finished (numbered list below)", answer: "See the list", why: answered.map((x, i) => `${i + 1}) ${x.q.q} [answer: ${x.q.format === "tf" ? (x.q.correct ? "True" : "False") : x.q.answer}${x.r.correct ? "" : x.r.pts > 0 ? "; partly right" : "; they missed it"}]`).join(" ") }));
+  $("copyBtn").onclick = () => copyResults(answered, right, total);
+  $("againBtn").onclick = startQuiz; $("newBtn").onclick = backToStart;
+  if (game ? rawRight > mpPts : pct >= 80) { celebrate(); setTimeout(sfxFinale, 300); }
+}
+function copyResults(answered, right, total){
+  const lines = [`I just took a ${LEVELS[S.level].label.toLowerCase()} pop quiz on "${S.topic}" (${AGES[S.age].label.toLowerCase()} level) on Learn...Wow!${S.practice ? " in practice mode" : ""} and scored ${right} out of ${total}${S.mode === "game" ? ` (Mr. Paul scored ${fmtPts(answered.reduce((s, x) => s + ((S.mp[S.qs.indexOf(x.q)] || {}).pts || 0), 0))})` : ""}.`, ""];
+  answered.forEach((x, i) => { const q = x.q, ans = q.format === "tf" ? (q.correct ? "True" : "False") : q.answer; lines.push(`${i + 1}. ${q.q}`, `   My answer: ${x.r.given} (${x.r.correct ? "right" : x.r.pts > 0 ? "partly right" : "wrong"}). Correct answer: ${ans}`); });
+  lines.push("", "Please explain the ones I missed in a different way, then give me 5 new practice questions on the same topic at the same level.");
+  const txt = lines.join("\n");
+  const done = () => toast("Copied! Paste it into ChatGPT, Gemini or Claude.");
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done)); else fallbackCopy(txt, done);
+}
+function fallbackCopy(txt, done){ const t = document.createElement("textarea"); t.value = txt; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); done(); } catch(e){ toast("Couldn't copy. Please try again."); } t.remove(); }
+function celebrate(){ const b = $("burst"); b.innerHTML = Array.from({ length: 24 }, () => `<span style="left:${Math.random() * 100}%;animation-delay:${(Math.random() * .8).toFixed(2)}s">${pick(["⭐", "🎉", "✏️", "🅰️", "✨"])}</span>`).join(""); setTimeout(() => b.innerHTML = "", 3600); }
+</script>
+<script>
+/* keep the visitor on the tool when it gets shorter (only when embedded in a website page) */
+(function(){
+  if (window.parent === window || !window.IntersectionObserver || !window.ResizeObserver) return;
+  var root = document.querySelector(".wrap"); if (!root) return;
+  var seen = true, lastH = root.offsetHeight, waiting = 0;
+  new IntersectionObserver(function(es){ seen = es[es.length - 1].isIntersecting; }, { threshold: [0] }).observe(root);
+  new ResizeObserver(function(){
+    var h = root.offsetHeight, shrank = h < lastH - 120; lastH = h;
+    if (!shrank) return;
+    clearTimeout(waiting);
+    waiting = setTimeout(function(){ if (!seen) { try { window.parent.postMessage({ lwToolScroll: true, popQuizScroll: true }, "*"); } catch(e){} } }, 450);
+  }).observe(root);
+})();
+</script>
+</body>
+</html>
